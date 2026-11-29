@@ -25,10 +25,12 @@ RustPress reads the existing MySQL/MariaDB database (the usual `wp_*` schema, no
 
 ## Will it run my site?
 
-Run `rustpress check` with the site's configuration (the same `RUSTPRESS_*` variables or TOML file as the server). It reads the active theme and plugins and says which of them run, without changing anything:
+Run `rustpress check` with the site's configuration (the same `RUSTPRESS_*` variables or TOML file as the server). It reads the WordPress files, the active theme and plugins and says which of them run, without changing anything:
 
 ```text
 $ RUSTPRESS_DATABASE_URL=mysql://user:pass@localhost/wordpress RUSTPRESS_WP_ROOT=/var/www/html rustpress check
+[ok  ] WordPress files 7.1.5: the release RustPress follows
+[ok  ] Address: https://example.com (stored in the database; requests for another host are redirected there, set RUSTPRESS_SITE_URL to try the site elsewhere)
 [ok  ] Theme twentytwentyfive: block theme, runs as it is
 [ok  ] Plugin wordpress-seo/wp-seo.php 28.8: native module
 [no  ] Plugin elementor/elementor.php 3.30.0: PHP plugin without a native module; RustPress ignores it
@@ -36,6 +38,8 @@ $ RUSTPRESS_DATABASE_URL=mysql://user:pass@localhost/wordpress RUSTPRESS_WP_ROOT
 Not yet: 1 part(s) of this site do not run in RustPress. Tell us which ones you need:
 https://github.com/rustpress-cms/rustpress/issues/new?template=port-request.yml
 ```
+
+If the active theme does not run, the website answers with a notice (status 503) that names the theme instead of an empty page, and the administration shows the same warning until another theme is chosen. `rustpress --help` lists the commands, `rustpress --version` the version and the WordPress release it follows.
 
 | Runs | Does not run (yet) |
 |---|---|

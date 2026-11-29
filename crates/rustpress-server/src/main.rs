@@ -7,8 +7,71 @@ use tracing_subscriber::EnvFilter;
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+/// What `rustpress --help` prints.
+const USAGE: &str = "\
+Usage: rustpress [COMMAND]
+
+Serves the WordPress site of the configuration without PHP. Without a command it starts the server
+(or answers one request when a web server runs it as CGI).
+
+Commands:
+  check          Tell whether RustPress can serve the site: theme, plugins, WordPress files
+  -h, --help     Print this help
+  -V, --version  Print the version and the WordPress release RustPress follows
+
+The configuration comes from the TOML file in RUSTPRESS_CONFIG, the variables RUSTPRESS_*
+(RUSTPRESS_DATABASE_URL, RUSTPRESS_WP_ROOT, RUSTPRESS_LISTEN, RUSTPRESS_ALLOW_WRITES, ...) and the
+wp-config.php of the WordPress folder. See the README:
+https://github.com/rustpress-cms/rustpress#readme
+";
+
+/// What the command line asks for.
+#[derive(Debug, PartialEq, Eq)]
+enum Command {
+    Serve,
+    Check,
+    Help,
+    Version,
+    Unknown(String),
+}
+
+fn command(args: &[String]) -> Command {
+    match args.first().map(String::as_str) {
+        None => Command::Serve,
+        Some("check") if args.len() == 1 => Command::Check,
+        Some("-h" | "--help" | "help") => Command::Help,
+        Some("-V" | "--version") => Command::Version,
+        Some(_) => Command::Unknown(args.join(" ")),
+    }
+}
+
 fn main() {
     let cgi = rustpress_server::cgi::is_cgi();
+    // A CGI request can bring arguments of its own (a query string without `=`); they are not commands.
+    let command = if cgi {
+        Command::Serve
+    } else {
+        command(&std::env::args().skip(1).collect::<Vec<_>>())
+    };
+    match command {
+        Command::Help => {
+            print!("{USAGE}");
+            return;
+        }
+        Command::Version => {
+            println!(
+                "rustpress {} (follows WordPress {})",
+                env!("CARGO_PKG_VERSION"),
+                rustpress_core::WP_VERSION
+            );
+            return;
+        }
+        Command::Unknown(args) => {
+            eprintln!("rustpress: unknown command or option: {args}\n\n{USAGE}");
+            std::process::exit(2);
+        }
+        Command::Serve | Command::Check => {}
+    }
     let mut builder = tokio::runtime::Builder::new_multi_thread();
     if cgi {
         // One request: a thread per core of a large shared host only costs start-up time.
@@ -19,7 +82,7 @@ fn main() {
         .thread_stack_size(16 * 1024 * 1024)
         .build()
         .expect("tokio runtime");
-    if !cgi && std::env::args().nth(1).as_deref() == Some("check") {
+    if command == Command::Check {
         let code = runtime.block_on(run_check());
         std::process::exit(code);
     }
@@ -165,7 +228,53 @@ async fn run() -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+/// Ctrl+C, or SIGTERM from `docker stop`, systemd or Kubernetes: open requests are answered, then the server ends.
 async fn shutdown() {
-    let _ = tokio::signal::ctrl_c().await;
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = term.recv() => {}
+                }
+            }
+            Err(_) => {
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
     tracing::info!("shutting down");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_command_line_is_read() {
+        assert_eq!(command(&[]), Command::Serve);
+        assert_eq!(command(&args(&["check"])), Command::Check);
+        assert_eq!(command(&args(&["--help"])), Command::Help);
+        assert_eq!(command(&args(&["-h"])), Command::Help);
+        assert_eq!(command(&args(&["-V"])), Command::Version);
+        assert_eq!(command(&args(&["--version"])), Command::Version);
+        assert_eq!(
+            command(&args(&["serve", "--port"])),
+            Command::Unknown("serve --port".into())
+        );
+        assert_eq!(
+            command(&args(&["check", "x"])),
+            Command::Unknown("check x".into())
+        );
+    }
 }

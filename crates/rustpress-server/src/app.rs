@@ -88,6 +88,13 @@ impl App {
             crate::admin::store_missing_salts(&config, &db, writer).await;
         }
         let loaded = Self::load(&config, &db).await?;
+        // Once at start (not for every request of CGI): what the website cannot show.
+        if background && rustpress_theme::classic::is_unsupported(&loaded.theme) {
+            tracing::warn!(
+                theme = %loaded.theme.stylesheet,
+                "the active theme is a classic PHP theme without a port: the website shows a notice instead of its pages; `rustpress check` lists what else does not run"
+            );
+        }
         let app = Arc::new(Self {
             statics: Statics::new(&config.wp_root),
             config,
@@ -1211,6 +1218,11 @@ async fn page(
         }
         return Ok(with_api_link(response, &loaded, &result));
     }
+    // A classic PHP theme without a port has no template RustPress can run: a notice instead of an empty page. Embeds
+    // use WordPress' own template and still work, as do feeds, REST, sitemaps, sign-in and the administration.
+    if !result.flags.is_embed && rustpress_theme::classic::is_unsupported(&loaded.theme) {
+        return Ok(unsupported_theme_response(site, &loaded.theme));
+    }
     // The terms of the posts of the main query are read once (`update_object_term_cache()`).
     let document = rustpress_db::Db::with_term_cache(async {
         site.db.prime_loop(&result.posts).await?;
@@ -1273,6 +1285,51 @@ async fn page(
             .insert("x-redirect-by", HeaderValue::from_static(by));
     }
     Ok(with_api_link(response, &loaded, &result))
+}
+
+/// The page of a site whose active theme RustPress cannot render (a classic PHP theme without a port), in the frame
+/// of `wp_die()`. RustPress' own text, as WordPress would run the theme: 503, so that search engines come back later
+/// and do not index the notice.
+fn unsupported_theme_response(
+    site: &rustpress_core::Site,
+    theme: &rustpress_theme::Theme,
+) -> Response<Body> {
+    let name = rustpress_core::formatting::esc_html(&theme.stylesheet);
+    let message = format!(
+        "<h1>{}</h1><p>{}</p><p>{}</p>",
+        site.tr("This theme is not supported"),
+        site.tr("The active theme %s is a classic PHP theme. RustPress does not run PHP, so it can only show block themes and the classic themes it has a port of: Twenty Seventeen, Twenty Twenty and Twenty Twenty-One.")
+            .replacen("%s", &format!("<strong>{name}</strong>"), 1),
+        site.tr("Sign in and choose another theme under %1$s, or ask for a port of this one at %2$s.")
+            .replacen(
+                "%1$s",
+                &format!(
+                    "<a href=\"{}\">{} &gt; {}</a>",
+                    rustpress_core::formatting::esc_url(&site.site_url("wp-admin/themes.php")),
+                    site.tr("Appearance"),
+                    site.tr("Themes"),
+                ),
+                1,
+            )
+            .replacen(
+                "%2$s",
+                "<a href=\"https://github.com/rustpress-cms/rustpress/issues/new?template=port-request.yml\">github.com/rustpress-cms/rustpress</a>",
+                1,
+            ),
+    );
+    let mut response = Response::new(Body::from(rustpress_admin::die::page(
+        site,
+        &site.tr("This theme is not supported"),
+        &message,
+    )));
+    *response.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    no_cache(headers);
+    response
 }
 
 /// `wp_die()` of a plugin on the website (`_default_wp_die_handler()`).

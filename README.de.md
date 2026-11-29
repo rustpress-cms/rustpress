@@ -8,14 +8,18 @@ Unterstützt werden **Block-Themes** (`theme.json` + HTML-Templates; geprüft mi
 
 ## Läuft meine Seite?
 
-`rustpress check` mit der Konfiguration der Seite (dieselben `RUSTPRESS_*`-Variablen oder dieselbe TOML-Datei wie der Server) liest das aktive Theme und die aktiven Plugins und sagt, was davon läuft. Es ändert nichts.
+`rustpress check` mit der Konfiguration der Seite (dieselben `RUSTPRESS_*`-Variablen oder dieselbe TOML-Datei wie der Server) liest die WordPress-Dateien, das aktive Theme und die aktiven Plugins und sagt, was davon läuft. Es ändert nichts.
 
 ```text
 $ RUSTPRESS_DATABASE_URL=mysql://user:pass@localhost/wordpress RUSTPRESS_WP_ROOT=/var/www/html rustpress check
+[ok  ] WordPress files 7.1.5: the release RustPress follows
+[ok  ] Address: https://example.com (stored in the database; requests for another host are redirected there, set RUSTPRESS_SITE_URL to try the site elsewhere)
 [ok  ] Theme twentytwentyfive: block theme, runs as it is
 [ok  ] Plugin wordpress-seo/wp-seo.php 28.8: native module
 [no  ] Plugin elementor/elementor.php 3.30.0: PHP plugin without a native module; RustPress ignores it
 ```
+
+Läuft das aktive Theme nicht, antwortet die Website statt mit einer leeren Seite mit einem Hinweis (Status 503), der das Theme nennt, und die Verwaltung zeigt dieselbe Warnung, bis ein anderes Theme gewählt ist. `rustpress --help` zeigt die Befehle, `rustpress --version` die Version und das WordPress-Release, dem sie folgt.
 
 | Läuft | Läuft (noch) nicht |
 |---|---|

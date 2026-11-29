@@ -1,6 +1,6 @@
 # Plan: RustPress, a drop-in replacement for WordPress without PHP
 
-This file holds the plan, the state of every area and what is still open (as of 2026-11-23).
+This file holds the plan, the state of every area and what is still open (as of 2026-11-29).
 [HISTORY.md](HISTORY.md) keeps the entry of every step as it was written, oldest first: what was ported, how it was
 compared and what deliberately differs.
 
@@ -101,6 +101,22 @@ The reference stack, the tools and the working rules are in [AGENTS.md](AGENTS.m
   hosting (see the README).
 
 ## Open
+
+**Next, before the public launch (plan of 2026-11-29)**, in this order:
+1. ~~First-run guard rails~~ (done: notice for unsupported themes, `rustpress check` of the WordPress files, CLI).
+2. The site address: `WP_HOME`/`WP_SITEURL` of `wp-config.php` (`_config_wp_home()`, `_config_wp_siteurl()`) and
+   `home_url`/`site_url` in the configuration, so that a copy of a live site can be tried elsewhere.
+3. Block bindings on the website (`WP_Block::process_block_bindings()`; `core/pattern-overrides`, `core/post-data`,
+   `core/term-data`, `core/post-meta`).
+4. A tested quick start: `compose.yaml` with the released image and a pinned WordPress image, a CI job that installs
+   and imports.
+5. Bound SQL parameters in place of the statements built with `format!`; more workspace lints.
+6. Documentation of the limits, troubleshooting and the architecture.
+7. The dashboard and the block editor at least as fast as the reference.
+
+After the launch: phase 4 of the review (below), tests that run without the reference, small visible differences
+(`wp_page_menu()` fallback, the delete form of `users.php`), saving in the Customizer, and what the port requests ask for.
+
 
 **Website**
 - `core/rss` (network).
@@ -223,6 +239,9 @@ Differences of the compat runs are in [`compat/known.toml`](compat/known.toml). 
 - **The container and the database:** the order of templates and of `readdir()` in the file editors, rows with the same
   sort value (`orderby=comment_count`, posts with the same date), random values (nonces, `antispambot()`, passwords,
   the quiz question of Contact Form 7).
+- **Unsupported themes:** a classic PHP theme without a port gets a notice of RustPress in place of every HTML page
+  (503, in the frame of `wp_die()`) and a notice on every screen of the administration; WordPress would run the
+  theme (2026-11-29, see "First-run guard rails" in HISTORY.md).
 - **Branding:** with `branding` on (the default) the texts of WordPress' own text domain in the administration, the
   sign-in and the toolbar say RustPress where they name the software (English and every translation), the links to
   wordpress.org's home, support forums, feedback forum and documentation lead to RustPress, the logo menu leads to
