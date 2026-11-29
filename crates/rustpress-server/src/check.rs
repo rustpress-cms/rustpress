@@ -143,7 +143,8 @@ pub async fn check(config: &Config) -> Result<Vec<Item>, String> {
     }
 
     items.extend(version_items(&config.wp_root, &option("db_version")));
-    items.push(address_item(&option("home")));
+    let constants = config.address_constants();
+    items.push(address_item(&option("home"), constants.home.as_deref()));
 
     let themes = config.wp_root.join("wp-content/themes");
     let (template, stylesheet) = (option("template"), option("stylesheet"));
@@ -223,18 +224,20 @@ fn version_items(wp_root: &Path, db_version: &str) -> Vec<Item> {
     items
 }
 
-/// The address stored in the database: the site redirects there, wherever RustPress runs.
-fn address_item(home: &str) -> Item {
+/// The address of the site: `WP_HOME` when it is defined, else the one stored in the database, where the site
+/// redirects requests for another host.
+fn address_item(home: &str, wp_home: Option<&str>) -> Item {
+    let detail = match wp_home {
+        Some(wp_home) => format!("{wp_home} (WP_HOME; the database has {home})"),
+        None if home.is_empty() => "no home address stored".into(),
+        None => format!(
+            "{home} (stored in the database; requests for another host are redirected there, define WP_HOME and WP_SITEURL to try the site elsewhere)"
+        ),
+    };
     Item {
         what: "Address".into(),
         support: Support::Yes,
-        detail: if home.is_empty() {
-            "no home address stored".into()
-        } else {
-            format!(
-                "{home} (stored in the database; requests for another host are redirected there, set RUSTPRESS_SITE_URL to try the site elsewhere)"
-            )
-        },
+        detail,
     }
 }
 

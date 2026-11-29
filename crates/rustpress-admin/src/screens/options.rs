@@ -342,24 +342,33 @@ async fn all_settings(ctx: &Ctx<'_>) -> AdminResponse {
         ctx.nonce_field("options-options"),
     );
     let mut to_update: Vec<String> = Vec::new();
+    let constants = rustpress_core::options::address_constants();
     for (name, raw) in ctx.env.db.all_options().await.unwrap_or_default() {
         if name.is_empty() {
             continue;
         }
-        let (value, disabled, class) = if is_serialized(&raw) {
+        // `home` with `WP_HOME` and `siteurl` with `WP_SITEURL` defined.
+        let constant = name == "home" && constants.home.is_some()
+            || name == "siteurl" && constants.siteurl.is_some();
+        let (value, disabled) = if is_serialized(&raw) {
             if is_serialized_string(&raw) {
                 let value = match rustpress_phpser::unserialize(raw.as_bytes()) {
                     Ok(Value::Str(bytes)) => String::from_utf8_lossy(&bytes).into_owned(),
                     _ => raw.clone(),
                 };
                 to_update.push(name.clone());
-                (value, false, "all-options")
+                (value, constant)
             } else {
-                ("SERIALIZED DATA".to_owned(), true, "all-options disabled")
+                ("SERIALIZED DATA".to_owned(), true)
             }
         } else {
             to_update.push(name.clone());
-            (raw.clone(), false, "all-options")
+            (raw.clone(), constant)
+        };
+        let class = if disabled {
+            "all-options disabled"
+        } else {
+            "all-options"
         };
         let attr = rustpress_core::formatting::esc_attr(&name);
         h.push_str(&format!(
@@ -490,7 +499,17 @@ pub async fn handle(ctx: &Ctx<'_>) -> AdminResponse {
     let allowed = if all_options.is_some() {
         Some(Vec::new())
     } else {
-        allowed_options(&option_page).or_else(|| (!plugin_settings.is_empty()).then(Vec::new))
+        allowed_options(&option_page)
+            .map(|mut list| {
+                // `siteurl` and `home` are left out while `WP_SITEURL` and `WP_HOME` are defined.
+                let constants = rustpress_core::options::address_constants();
+                list.retain(|name| {
+                    !(*name == "siteurl" && constants.siteurl.is_some()
+                        || *name == "home" && constants.home.is_some())
+                });
+                list
+            })
+            .or_else(|| (!plugin_settings.is_empty()).then(Vec::new))
     };
     let Some(options) = allowed else {
         return die(ctx.env, 200, "WordPress &rsaquo; Error", &rustpress_core::i18n::sprintf(&ctx.tr("<strong>Error:</strong> The %s options page is not in the allowed options list."), &[&format!("<code>{}</code>", esc_html(&option_page))]));

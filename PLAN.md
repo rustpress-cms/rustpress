@@ -104,8 +104,8 @@ The reference stack, the tools and the working rules are in [AGENTS.md](AGENTS.m
 
 **Next, before the public launch (plan of 2026-11-29)**, in this order:
 1. ~~First-run guard rails~~ (done: notice for unsupported themes, `rustpress check` of the WordPress files, CLI).
-2. The site address: `WP_HOME`/`WP_SITEURL` of `wp-config.php` (`_config_wp_home()`, `_config_wp_siteurl()`) and
-   `home_url`/`site_url` in the configuration, so that a copy of a live site can be tried elsewhere.
+2. ~~The site address~~ (done: `WP_HOME`/`WP_SITEURL` of `wp-config.php` and `wp_home`/`wp_siteurl` in the
+   configuration).
 3. Block bindings on the website (`WP_Block::process_block_bindings()`; `core/pattern-overrides`, `core/post-data`,
    `core/term-data`, `core/post-meta`).
 4. A tested quick start: `compose.yaml` with the released image and a pinned WordPress image, a CI job that installs

@@ -76,6 +76,7 @@ impl App {
 
     async fn build(config: Config, background: bool) -> Result<Arc<Self>> {
         rustpress_plugins::register();
+        rustpress_core::options::set_address_constants(config.address_constants());
         let connecting = std::time::Instant::now();
         let db = Db::connect(&config.database_url, &config.table_prefix).await?;
         crate::cgi::note_connect(connecting.elapsed());

@@ -57,6 +57,9 @@ services:
     environment:
       RUSTPRESS_DATABASE_URL: mysql://wordpress:${DB_PASSWORD}@db:3306/wordpress
       RUSTPRESS_ALLOW_WRITES: ${ALLOW_WRITES:-1}
+      # WP_HOME and WP_SITEURL; empty: the address stored in the database (or the constants of wp-config.php).
+      RUSTPRESS_WP_HOME: ${WP_HOME:-}
+      RUSTPRESS_WP_SITEURL: ${WP_HOME:-}
     volumes:
       - ${WORDPRESS_DIR:-./wordpress}:/var/www/html
     ports:

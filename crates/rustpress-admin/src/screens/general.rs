@@ -244,8 +244,18 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
         h.push_str(&site_icon_section(ctx).await);
     }
 
+    // `disabled( defined( 'WP_SITEURL' ) )` and the class ` disabled`.
+    let constants = rustpress_core::options::address_constants();
+    let disabled = |defined: bool| {
+        if defined {
+            (" disabled='disabled'", " disabled")
+        } else {
+            ("", "")
+        }
+    };
+    let (siteurl_attr, siteurl_class) = disabled(constants.siteurl.is_some());
     h.push_str(&format!(
-        "<tr>\n<th scope=\"row\"><label for=\"siteurl\">{}</label></th>\n<td><input name=\"siteurl\" type=\"url\" id=\"siteurl\" value=\"{}\" class=\"regular-text code\" /></td>\n</tr>\n\n",
+        "<tr>\n<th scope=\"row\"><label for=\"siteurl\">{}</label></th>\n<td><input name=\"siteurl\" type=\"url\" id=\"siteurl\" value=\"{}\"{siteurl_attr} class=\"regular-text code{siteurl_class}\" /></td>\n</tr>\n\n",
         tr("WordPress Address (URL)"),
         form_option(ctx, "siteurl")
     ));
@@ -257,8 +267,14 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
             "https://developer.wordpress.org/advanced-administration/server/wordpress-in-directory/",
         )],
     );
+    let (home_attr, home_class) = disabled(constants.home.is_some());
+    let home_help = if constants.home.is_some() {
+        String::new()
+    } else {
+        format!("<p class=\"description\" id=\"home-description\">\n\t\t{home_help}</p>\n")
+    };
     h.push_str(&format!(
-        "<tr>\n<th scope=\"row\"><label for=\"home\">{}</label></th>\n<td><input name=\"home\" type=\"url\" id=\"home\" aria-describedby=\"home-description\" value=\"{}\" class=\"regular-text code\" />\n\t<p class=\"description\" id=\"home-description\">\n\t\t{home_help}</p>\n</td>\n</tr>\n\n",
+        "<tr>\n<th scope=\"row\"><label for=\"home\">{}</label></th>\n<td><input name=\"home\" type=\"url\" id=\"home\" aria-describedby=\"home-description\" value=\"{}\"{home_attr} class=\"regular-text code{home_class}\" />\n\t{home_help}</td>\n</tr>\n\n",
         tr("Site Address (URL)"),
         form_option(ctx, "home")
     ));

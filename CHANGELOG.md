@@ -9,6 +9,9 @@ All notable changes to RustPress. Each release names the WordPress release it fo
   logs it at start. Feeds, REST, the sign-in and the administration keep working.
 - **`rustpress check`** also checks the WordPress files and the database version against the release RustPress
   follows, prints the stored address, and recognizes child themes of the ported classic themes.
+- **The site address:** `WP_HOME` and `WP_SITEURL` in `wp-config.php` (or `wp_home`/`wp_siteurl`,
+  `RUSTPRESS_WP_HOME`/`RUSTPRESS_WP_SITEURL`) replace the stored address as in WordPress, so a copy of a live site
+  runs at another address; the settings screens show the fields disabled. `WP_HOME` in Compose's `.env`.
 - **Command line:** `rustpress --help` and `rustpress --version`; an unknown argument is an error instead of starting
   the server. **SIGTERM** stops the server gracefully.
 
