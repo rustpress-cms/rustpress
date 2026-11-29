@@ -1597,3 +1597,35 @@ release. `dev/plugin-catalog.sh SLUG VERSION` prints the package lines for a new
   module needs neither). Checked in the browser with SVG Support 2.5.14 and Classic Editor 1.6.7: plugins.php through
   `updates.js` and without JavaScript, the card, update-core.php for both at once.
 - Not done: a directory for themes; plugins without a module are still not updated (their links say so).
+
+### First-run guard rails (2026-11-29)
+
+A plan for the weeks before the public launch (made with a review of what a new user meets first) found that a site
+whose active theme is a classic PHP theme without a port (Astra, GeneratePress, ...) answered every page with an empty
+body: `ThemeAccess::is_block_theme()` is `!is_ported()`, so the theme went down the block-theme path, found no
+`templates/index.html` and rendered nothing, without a log line or a notice. Most WordPress sites have such a theme.
+
+- **The website** answers HTML pages of such a site with a page in the frame of `wp_die()` and status 503 (search
+  engines come back later and do not index it). It names the theme, says which themes run and links to Appearance ›
+  Themes and the port request. Feeds, sitemaps, `robots.txt`, embeds (WordPress' own template), REST, the sign-in and
+  the administration keep working, so the owner can choose another theme. There is no oracle for this: WordPress
+  would run the PHP theme. The texts are RustPress' own (`OWN_MESSAGES`), except "Appearance" and "Themes".
+- **The administration** shows an error notice with the same advice on every screen to users who can
+  `switch_themes`, before the plugins' `admin_notices`.
+- **At start** the server logs a warning (not in CGI mode, which would log it for every request).
+- **What counts as supported** is one function now, `rustpress_theme::classic::support()`: block templates in the
+  folder of the child theme or the parent (`WP_Theme::is_block_theme()` with `get_file_path()`), or a ported parent
+  without `theme.json`. `rustpress check` uses it too, so a child theme of Twenty Seventeen is no longer reported as
+  unsupported, and its own list of ported themes is gone.
+- **`rustpress check`** also reports the WordPress files: missing `wp-includes/version.php` (no), a `$wp_version` other
+  than the release RustPress follows (note), and a `db_version` option other than the files' `$wp_db_version` (note:
+  RustPress does not run `upgrade.php`), and prints the stored home address, since the site redirects there.
+- **Command line:** `--help`/`-h`, `--version`/`-V` (with the WordPress release followed); an unknown command or
+  option is an error with exit code 2 instead of starting the server. Arguments of a CGI request are not read as
+  commands.
+- **SIGTERM** (`docker stop`, systemd, Kubernetes) shuts the server down gracefully like Ctrl+C; the images keep
+  `STOPSIGNAL SIGINT`, which works as before.
+- Checked in the cloud container against WordPress 7.1.5 installed on MariaDB with an empty theme folder `astra`:
+  the 503 page, 200 for the feed, sitemap, embed, `robots.txt`, REST and `wp-login.php`, the notice on the dashboard
+  and `themes.php`, `rustpress check` with exit code 2, the warning at start and SIGTERM. Nothing changes for a
+  supported theme (the goldens and the compat run).

@@ -44,6 +44,11 @@ const OWN_MESSAGES: &[&str] = &[
     "Attribute all content to:",
     // Only in `admin-network-<locale>.mo`, which WordPress does not load for network.php either.
     "You must define the %1$s constant as true in your %2$s file to allow creation of a Network.",
+    // The notice of a classic PHP theme without a port, on the website and in the administration.
+    "This theme is not supported",
+    "The active theme %s is a classic PHP theme. RustPress does not run PHP, so it can only show block themes and the classic themes it has a port of: Twenty Seventeen, Twenty Twenty and Twenty Twenty-One.",
+    "Sign in and choose another theme under %1$s, or ask for a port of this one at %2$s.",
+    "RustPress cannot show the active theme %1$s: it is a classic PHP theme without a port, so visitors see a notice instead of the site. Choose a block theme or Twenty Seventeen, Twenty Twenty or Twenty Twenty-One under %2$s.",
     // A plugin route's message, already translated in the plugin's text domain, passed through as is.
     "%s",
 ];

@@ -1148,6 +1148,36 @@ fn menu_with(ctx: &Ctx<'_>, updates: &crate::updates::UpdateCounts, pending: u64
         .prepare(&ctx.user)
 }
 
+/// RustPress' own notice on every screen while the active theme is a classic PHP theme without a port, for the users
+/// who can switch themes: the website shows a notice of its own instead of the theme's pages.
+fn unsupported_theme_notice(ctx: &Ctx<'_>) -> String {
+    let env = ctx.env;
+    if !ctx.user.can("switch_themes") || !rustpress_theme::classic::is_unsupported(env.theme) {
+        return String::new();
+    }
+    let tr = |text: &str| env.site.tr(text);
+    let message = tr("RustPress cannot show the active theme %1$s: it is a classic PHP theme without a port, so visitors see a notice instead of the site. Choose a block theme or Twenty Seventeen, Twenty Twenty or Twenty Twenty-One under %2$s.")
+        .replacen(
+            "%1$s",
+            &format!(
+                "<strong>{}</strong>",
+                rustpress_core::formatting::esc_html(&env.theme.stylesheet)
+            ),
+            1,
+        )
+        .replacen(
+            "%2$s",
+            &format!(
+                "<a href=\"{}\">{} &gt; {}</a>",
+                rustpress_core::formatting::esc_url(&env.site.site_url("wp-admin/themes.php")),
+                tr("Appearance"),
+                tr("Themes"),
+            ),
+            1,
+        );
+    crate::screens::notices::notice(&message, "error", false, "", &[], true)
+}
+
 /// The frame around `content` for the signed-in user.
 pub async fn render(
     ctx: &Ctx<'_>,
@@ -1221,6 +1251,7 @@ pub async fn render(
             tracing::error!(error = %e, "plugin notices failed");
             String::new()
         });
+    let notices = format!("{}{notices}", unsupported_theme_notice(ctx));
 
     let mut loader = env.loader.clone();
     {

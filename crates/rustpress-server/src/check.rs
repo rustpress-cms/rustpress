@@ -105,9 +105,6 @@ const MISSING_BEHIND_THE_SCENES: &[(&str, &str)] = &[
     ),
 ];
 
-/// Classic themes with a Rust port (keep in step with `rustpress_theme::classic`).
-const PORTED_THEMES: &[&str] = &["twentyseventeen", "twentytwenty", "twentytwentyone"];
-
 /// Checks the theme, a child theme's parent and the active plugins of the site.
 pub async fn check(config: &Config) -> Result<Vec<Item>, String> {
     rustpress_plugins::register();
@@ -115,7 +112,13 @@ pub async fn check(config: &Config) -> Result<Vec<Item>, String> {
         .await
         .map_err(|e| format!("cannot connect to the database: {e}"))?;
     let options = db
-        .options_named(&["template", "stylesheet", "active_plugins"])
+        .options_named(&[
+            "template",
+            "stylesheet",
+            "active_plugins",
+            "db_version",
+            "home",
+        ])
         .await
         .map_err(|e| e.to_string())?;
     let option = |name: &str| {
@@ -139,11 +142,14 @@ pub async fn check(config: &Config) -> Result<Vec<Item>, String> {
         });
     }
 
+    items.extend(version_items(&config.wp_root, &option("db_version")));
+    items.push(address_item(&option("home")));
+
     let themes = config.wp_root.join("wp-content/themes");
     let (template, stylesheet) = (option("template"), option("stylesheet"));
-    items.push(theme_item(&themes, &template));
+    items.push(theme_item(&themes, &template, &template));
     if !stylesheet.is_empty() && stylesheet != template {
-        let mut child = theme_item(&themes, &stylesheet);
+        let mut child = theme_item(&themes, &stylesheet, &template);
         child.what = format!("Child theme {stylesheet}");
         items.push(child);
     }
@@ -170,7 +176,71 @@ pub async fn check(config: &Config) -> Result<Vec<Item>, String> {
     Ok(items)
 }
 
-fn theme_item(themes: &Path, slug: &str) -> Item {
+/// The WordPress files against the release RustPress follows, and the database against the files: RustPress serves
+/// the files' assets and translations as they are and does not run `upgrade.php`.
+fn version_items(wp_root: &Path, db_version: &str) -> Vec<Item> {
+    let includes = wp_root.join("wp-includes");
+    if !includes.join("version.php").is_file() {
+        return vec![Item {
+            what: "WordPress files".into(),
+            support: Support::No,
+            detail: format!(
+                "no wp-includes/version.php in {}; RustPress needs the files of WordPress {} for scripts, styles, blocks and translations",
+                wp_root.display(),
+                rustpress_core::WP_VERSION
+            ),
+        }];
+    }
+    let files = crate::admin::wp_version(&includes);
+    let mut items = vec![if files == rustpress_core::WP_VERSION {
+        Item {
+            what: format!("WordPress files {files}"),
+            support: Support::Yes,
+            detail: "the release RustPress follows".into(),
+        }
+    } else {
+        Item {
+            what: format!("WordPress files {files}"),
+            support: Support::Note,
+            detail: format!(
+                "RustPress follows WordPress {}; with other files, pages can differ (the installer can put the right files in place)",
+                rustpress_core::WP_VERSION
+            ),
+        }
+    }];
+    let expected = rustpress_admin::install::populate::db_version(wp_root);
+    let stored: u64 = db_version.trim().parse().unwrap_or(0);
+    if expected != 0 && stored != expected {
+        let how = if stored < expected { "older" } else { "newer" };
+        items.push(Item {
+            what: format!("Database version {stored}"),
+            support: Support::Note,
+            detail: format!(
+                "the database is from an {how} WordPress than the files ({expected}); RustPress does not run database upgrades, update it with WordPress first"
+            ),
+        });
+    }
+    items
+}
+
+/// The address stored in the database: the site redirects there, wherever RustPress runs.
+fn address_item(home: &str) -> Item {
+    Item {
+        what: "Address".into(),
+        support: Support::Yes,
+        detail: if home.is_empty() {
+            "no home address stored".into()
+        } else {
+            format!(
+                "{home} (stored in the database; requests for another host are redirected there, set RUSTPRESS_SITE_URL to try the site elsewhere)"
+            )
+        },
+    }
+}
+
+/// The theme `slug`, a child theme when `template` (its parent) differs.
+fn theme_item(themes: &Path, slug: &str, template: &str) -> Item {
+    use rustpress_theme::classic::ThemeSupport;
     let what = format!("Theme {slug}");
     let dir = themes.join(slug);
     if slug.is_empty() || !dir.is_dir() {
@@ -180,26 +250,23 @@ fn theme_item(themes: &Path, slug: &str) -> Item {
             detail: format!("not found in {}", themes.display()),
         };
     }
-    if dir.join("templates/index.html").is_file()
-        || dir.join("block-templates/index.html").is_file()
-    {
-        return Item {
+    match rustpress_theme::classic::support(&dir, &themes.join(template), template) {
+        ThemeSupport::Block => Item {
             what,
             support: Support::Yes,
             detail: "block theme, runs as it is".into(),
-        };
-    }
-    if PORTED_THEMES.contains(&slug) {
-        return Item {
+        },
+        ThemeSupport::Ported => Item {
             what,
             support: Support::Yes,
             detail: "classic theme with a native port".into(),
-        };
-    }
-    Item {
-        what,
-        support: Support::No,
-        detail: "classic PHP theme without a port; its PHP templates do not run".into(),
+        },
+        ThemeSupport::Unsupported => Item {
+            what,
+            support: Support::No,
+            detail: "classic PHP theme without a port; its PHP templates do not run, the website shows a notice instead"
+                .into(),
+        },
     }
 }
 
@@ -337,12 +404,31 @@ mod tests {
         std::fs::write(root.join("block/templates/index.html"), "").unwrap();
         std::fs::create_dir_all(root.join("twentyseventeen")).unwrap();
         std::fs::create_dir_all(root.join("astra")).unwrap();
-        assert_eq!(theme_item(&root, "block").support, Support::Yes);
-        assert_eq!(theme_item(&root, "twentyseventeen").support, Support::Yes);
+        assert_eq!(theme_item(&root, "block", "block").support, Support::Yes);
+        assert_eq!(
+            theme_item(&root, "twentyseventeen", "twentyseventeen").support,
+            Support::Yes
+        );
         std::fs::create_dir_all(root.join("twentytwentyone")).unwrap();
-        assert_eq!(theme_item(&root, "twentytwentyone").support, Support::Yes);
-        assert_eq!(theme_item(&root, "astra").support, Support::No);
-        assert_eq!(theme_item(&root, "missing").support, Support::No);
+        assert_eq!(
+            theme_item(&root, "twentytwentyone", "twentytwentyone").support,
+            Support::Yes
+        );
+        assert_eq!(theme_item(&root, "astra", "astra").support, Support::No);
+        assert_eq!(theme_item(&root, "missing", "missing").support, Support::No);
+        // Child themes: of a ported theme, of a block theme, and a child with block templates of its own.
+        std::fs::create_dir_all(root.join("child")).unwrap();
+        let child = |template: &str| theme_item(&root, "child", template).support;
+        assert_eq!(child("twentyseventeen"), Support::Yes);
+        assert_eq!(child("block"), Support::Yes);
+        assert_eq!(child("astra"), Support::No);
+        // (Another folder: what a folder holds is read once.)
+        std::fs::create_dir_all(root.join("blockchild/templates")).unwrap();
+        std::fs::write(root.join("blockchild/templates/index.html"), "").unwrap();
+        assert_eq!(
+            theme_item(&root, "blockchild", "astra").support,
+            Support::Yes
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 

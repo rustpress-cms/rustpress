@@ -17,6 +17,8 @@ pub mod widgets;
 
 use rustpress_blocks::{Env, Registry};
 use rustpress_core::formatting::esc_url;
+use std::path::Path;
+
 use rustpress_core::{QueryResult, Site};
 use rustpress_phpser::Value;
 
@@ -31,6 +33,48 @@ pub const PORTS: &[&str] = &["twentyseventeen", "twentytwenty", "twentytwentyone
 pub fn is_ported(theme: &Theme) -> bool {
     !rustpress_core::files::is_file(&theme.template_dir().join("theme.json"))
         && PORTS.contains(&theme.template.as_str())
+}
+
+/// Whether a theme folder holds block templates, as `WP_Theme::is_block_theme()` looks for them: `templates/index.html`
+/// or the older `block-templates/index.html`.
+pub fn has_block_templates(dir: &Path) -> bool {
+    rustpress_core::files::is_file(&dir.join("templates/index.html"))
+        || rustpress_core::files::is_file(&dir.join("block-templates/index.html"))
+}
+
+/// How RustPress can render a site's theme, from the folders of its `stylesheet` and `template`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThemeSupport {
+    /// A block theme: its templates run as they are.
+    Block,
+    /// A classic theme with a Rust port (or a child theme of one).
+    Ported,
+    /// A classic PHP theme without a port: none of its templates can run.
+    Unsupported,
+}
+
+/// What [`ThemeSupport`] a theme has. `WP_Theme::is_block_theme()` looks in the child theme's folder first and then in
+/// the parent's (`get_file_path()`); a classic theme is ported when its parent (the `template`) is.
+pub fn support(stylesheet_dir: &Path, template_dir: &Path, template: &str) -> ThemeSupport {
+    if has_block_templates(stylesheet_dir) || has_block_templates(template_dir) {
+        ThemeSupport::Block
+    } else if PORTS.contains(&template)
+        && !rustpress_core::files::is_file(&template_dir.join("theme.json"))
+    {
+        ThemeSupport::Ported
+    } else {
+        ThemeSupport::Unsupported
+    }
+}
+
+/// Whether the active theme is a classic PHP theme RustPress cannot render: the website answers with a notice
+/// instead of an empty page (see `rustpress_server`), and the administration says so.
+pub fn is_unsupported(theme: &Theme) -> bool {
+    support(
+        theme.stylesheet_dir(),
+        theme.template_dir(),
+        &theme.template,
+    ) == ThemeSupport::Unsupported
 }
 
 /// `wp_site_icon()`.
