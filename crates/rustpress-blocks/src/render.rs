@@ -188,7 +188,7 @@ impl<'a> Env<'a> {
                     &mut raw_attrs,
                 );
             }
-            let prepared = match &block_type {
+            let mut prepared = match &block_type {
                 Some(bt) => bt.prepare_attributes(&raw_attrs),
                 None => raw_attrs.clone(),
             };
@@ -213,6 +213,15 @@ impl<'a> Env<'a> {
                     }
                 }
             }
+
+            // `process_block_bindings()`: the computed attributes join the block's own (not the context handed down,
+            // which `WP_Block` built before rendering).
+            let computed =
+                crate::bindings::process(self, name, &prepared, available, &mut context).await?;
+            for (attribute, value) in &computed {
+                prepared.insert(attribute.clone(), value.clone());
+            }
+            let mut inner_offsets = Vec::new();
 
             // Inner blocks.
             let mut content = String::new();
@@ -247,12 +256,36 @@ impl<'a> Env<'a> {
                                 }
                                 _ => inner,
                             };
+                            if !computed.is_empty() {
+                                inner_offsets.push(content.len());
+                            }
                             content.push_str(
                                 &self.render_block(inner, &child_ctx, Some(block)).await?,
                             );
                             index += 1;
                         }
                     }
+                }
+            }
+
+            // `replace_html()` for each computed attribute. A replacement that changed the markup makes the offsets
+            // of the inner blocks stale, so the attributes after it are replaced without them.
+            if let Some(bt) = &block_type
+                && !computed.is_empty()
+                && !content.is_empty()
+            {
+                for (attribute, value) in &computed {
+                    let updated = crate::bindings::replace_html(
+                        bt,
+                        &content,
+                        attribute,
+                        value,
+                        &inner_offsets,
+                    );
+                    if updated != content {
+                        inner_offsets.clear();
+                    }
+                    content = updated;
                 }
             }
 

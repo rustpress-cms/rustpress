@@ -106,8 +106,8 @@ The reference stack, the tools and the working rules are in [AGENTS.md](AGENTS.m
 1. ~~First-run guard rails~~ (done: notice for unsupported themes, `rustpress check` of the WordPress files, CLI).
 2. ~~The site address~~ (done: `WP_HOME`/`WP_SITEURL` of `wp-config.php` and `wp_home`/`wp_siteurl` in the
    configuration).
-3. Block bindings on the website (`WP_Block::process_block_bindings()`; `core/pattern-overrides`, `core/post-data`,
-   `core/term-data`, `core/post-meta`).
+3. ~~Block bindings on the website~~ (done: `process_block_bindings()`, `replace_html()` and the four core sources;
+   the post date block with `datetime`).
 4. A tested quick start: `compose.yaml` with the released image and a pinned WordPress image, a CI job that installs
    and imports.
 5. Bound SQL parameters in place of the statements built with `format!`; more workspace lints.
@@ -120,6 +120,11 @@ After the launch: phase 4 of the review (below), tests that run without the refe
 
 **Website**
 - `core/rss` (network).
+- `autoembed()` of addresses of the site's own posts: WordPress embeds a paragraph or a line that holds only such an
+  address (the content of a post, of a template part and of the latest posts block, `_wp_apply_block_content_filters()`),
+  RustPress leaves the address as it is (found with a paragraph bound to `core/post-data` `link`).
+- Block bindings: sources of plugins (`register_block_bindings_source()`, ACF's `acf/field`); the format
+  `human-diff` of the post date block.
 - Block hooks (`hooked_block_types`): no module registers hooked blocks yet, so `apply_block_hooks_to_content()` only
   normalizes.
 - Twenty Seventeen: a page with `<!--more-->` in the audio and video formats is compared without it; `$content_width` for
@@ -193,7 +198,7 @@ After the launch: phase 4 of the review (below), tests that run without the refe
 - Yoast SEO: FAQ/HowTo blocks in the schema, the admin bar, signed-in viewers, the administration.
 - Redirection: the administration (the React interface and REST `redirection/v1`), monitoring changed permalinks,
   import/export.
-- ACF: block bindings `acf/field` (waiting for block bindings in the core), saving values through REST, the labels of
+- ACF: block bindings `acf/field` (the core's bindings are ported, the source is missing), saving values through REST, the labels of
   chosen posts, terms and users in conditional logic (`acf/conditional_logic/choices`), widgets of plugins in the
   `widget` rule, `not_registered` (a key another plugin registered first), the import from Custom Post Type UI, field
   groups from local JSON or PHP.
