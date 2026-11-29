@@ -145,11 +145,11 @@ pub async fn blog_state(writer: &rustpress_db::Writer) -> BlogState {
         return BlogState::Yes;
     }
     let prefix = writer.table_prefix();
-    let names: Vec<String> = TABLES
+    let names: Vec<rustpress_db::Val> = TABLES
         .iter()
-        .map(|table| format!("'{prefix}{table}'"))
+        .map(|table| rustpress_db::Val::Str(format!("{prefix}{table}")))
         .collect();
-    let existing = writer.column_u64(&format!("SELECT CAST(COUNT(*) AS UNSIGNED) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ({})", names.join(", "))).await;
+    let existing = writer.column_u64_bound(&format!("SELECT CAST(COUNT(*) AS UNSIGNED) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ({})", vec!["?"; names.len()].join(", ")), &names).await;
     match existing {
         Ok(rows) if rows.first().is_some_and(|count| *count > 0) => BlogState::Damaged,
         _ => BlogState::No,

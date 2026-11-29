@@ -1709,3 +1709,31 @@ did not.
   site at another address with `WP_HOME` in `.env`. It also checks that the copied WordPress files are the release in
   `WORDPRESS_VERSION`.
 - The CI job `Docker image` loads the image it builds and runs the script with it.
+
+## Bound SQL parameters (2026-11-29)
+
+- The statements built with `format!` were checked one by one. Almost all of them already bound their values; the
+  few that put text into the statement now bind it too: the post type when a deleted post's children move up
+  (`wp_delete_post()`), the taxonomy when a deleted term's children move up (`wp_delete_term()`), the slug that
+  Contact Form 7's install looks up, WPForms Lite's option names, and the table names that the installer and the
+  Complianz tables look up in `information_schema`. Two quoted values were escaped by hand before (`''`, or the quote
+  dropped), which a backslash could have broken.
+- `Writer` has `execute_bound()`, `column_u64_bound()` and `column_string_bound()` for statements with `?`.
+- `crates/rustpress-db/tests/sql_guard.rs` reads every `format!` of the workspace whose text is SQL and fails on a
+  quoted interpolation (`'{…}'`). Two remain, listed in the test with their reason: `SHOW TABLES LIKE` with the
+  validated table prefix (`SHOW` takes no placeholders), and an attachment's ID compared with `meta_value` as text.
+  What `format!` still puts into statements is table names from the validated `Prefix`, column names chosen by the
+  code, placeholder lists and integers.
+- Workspace lints: `unsafe_code` is denied (the one exception is `getrusage()` in the CGI timing), as are clippy's
+  `dbg_macro`, `todo` and `unimplemented`.
+
+## Documentation for users and contributors (2026-11-29)
+
+- `docs/limits.md`: what RustPress does not do, grouped by cause (no PHP, no outgoing connections, not built yet,
+  different on purpose), with pointers to PLAN.md and `compat/known.toml` for the full lists.
+- `docs/troubleshooting.md`: the messages of a server that does not start, the notice of an unsupported theme,
+  redirects to the stored address, missing styles, late changes (`reload_secs`), the closed administration of a
+  read-only site, cookies and keys, uploads, e-mail and CGI. The messages were checked against a running server.
+- `docs/architecture.md`: how a request goes through the crates, the snapshot, reading and writing, themes, blocks,
+  native modules, the administration and the tests.
+- Linked from both READMEs and both pages of the website.

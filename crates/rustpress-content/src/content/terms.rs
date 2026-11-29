@@ -276,7 +276,7 @@ impl Content<'_> {
         );
         // Children move up to the parent of the deleted term.
         if self.taxonomy_is_hierarchical(taxonomy) {
-            self.writer.execute(format!("UPDATE {taxo_table} SET parent = {} WHERE parent = {term_id} AND taxonomy = '{}'", term.parent, taxonomy.replace('\'', ""))).await?;
+            self.writer.execute_bound(format!("UPDATE {taxo_table} SET parent = {} WHERE parent = {term_id} AND taxonomy = ?", term.parent), &[rustpress_db::Val::Str(taxonomy.to_owned())]).await?;
         }
         // Posts only in this category fall back to the default category.
         let objects: Vec<u64> = sqlx_ids(

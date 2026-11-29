@@ -46,6 +46,25 @@ fn forget_cached(table: &str) {
     }
 }
 
+/// A statement written by the caller: the caches of the tables it names are dropped.
+fn forget_cached_by_sql(sql: &str) {
+    if sql.contains("usermeta") {
+        crate::primed::forget_user_meta();
+    }
+    if sql.contains("users") {
+        crate::primed::forget_users();
+    }
+    if sql.contains("postmeta") {
+        crate::primed::forget_meta();
+    }
+    if sql.contains("posts") {
+        crate::primed::forget_posts();
+    }
+    if sql.contains("term") {
+        crate::terms::forget_taxonomies();
+    }
+}
+
 impl Writer {
     /// Connects with a `mysql://user:pass@host:port/database` URL; the session can write.
     pub async fn connect(url: &str, prefix: &str) -> Result<Self> {
@@ -434,25 +453,21 @@ impl Writer {
 
     /// Runs a statement with no arguments (maintenance queries such as term counts).
     pub async fn execute(&self, sql: String) -> Result<u64> {
-        if sql.contains("usermeta") {
-            crate::primed::forget_user_meta();
-        }
-        if sql.contains("users") {
-            crate::primed::forget_users();
-        }
-        if sql.contains("postmeta") {
-            crate::primed::forget_meta();
-        }
-        if sql.contains("posts") {
-            crate::primed::forget_posts();
-        }
-        if sql.contains("term") {
-            crate::terms::forget_taxonomies();
-        }
+        forget_cached_by_sql(&sql);
         Ok(sqlx::query(AssertSqlSafe(sql))
             .execute(&self.pool)
             .await?
             .rows_affected())
+    }
+
+    /// [`execute()`](Self::execute) with its `?` placeholders bound to `args`, in order.
+    pub async fn execute_bound(&self, sql: String, args: &[Val]) -> Result<u64> {
+        forget_cached_by_sql(&sql);
+        let mut query = sqlx::query(AssertSqlSafe(sql));
+        for arg in args {
+            query = arg.bind(query);
+        }
+        Ok(query.execute(&self.pool).await?.rows_affected())
     }
 
     /// `DELETE FROM table WHERE <condition>`; the condition is built by the caller from trusted parts.
@@ -470,6 +485,32 @@ impl Writer {
         Ok(sqlx::query_scalar(AssertSqlSafe(sql.to_owned()))
             .fetch_all(&self.pool)
             .await?)
+    }
+
+    /// [`column_u64()`](Self::column_u64) with its `?` placeholders bound to `args`, in order.
+    pub async fn column_u64_bound(&self, sql: &str, args: &[Val]) -> Result<Vec<u64>> {
+        let mut query = sqlx::query_scalar(AssertSqlSafe(sql.to_owned()));
+        for arg in args {
+            query = match arg {
+                Val::Str(s) => query.bind(s.as_str()),
+                Val::Int(i) => query.bind(*i),
+                Val::Null => query.bind(Option::<String>::None),
+            };
+        }
+        Ok(query.fetch_all(&self.pool).await?)
+    }
+
+    /// [`column_string()`](Self::column_string) with its `?` placeholders bound to `args`, in order.
+    pub async fn column_string_bound(&self, sql: &str, args: &[Val]) -> Result<Vec<String>> {
+        let mut query = sqlx::query_scalar(AssertSqlSafe(sql.to_owned()));
+        for arg in args {
+            query = match arg {
+                Val::Str(s) => query.bind(s.as_str()),
+                Val::Int(i) => query.bind(*i),
+                Val::Null => query.bind(Option::<String>::None),
+            };
+        }
+        Ok(query.fetch_all(&self.pool).await?)
     }
 
     /// The first column of a query as text.

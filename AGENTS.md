@@ -105,6 +105,9 @@ is how the diff report finds what to update.
 - **Code:** match the surrounding code in naming, comment density and idiom. The code is formatted with rustfmt's
   default style (`cargo fmt --all` before a commit). Doc comments name the PHP function or
   hook a function stands for and say what differs, if anything. Prefer small, exact ports over general frameworks.
+- **SQL:** values go in as bound parameters (`?` with sqlx's `bind`, `Writer::execute_bound`); `format!` only builds
+  table names (from the validated prefix), column names the code chooses, placeholder lists and integers. The test
+  `crates/rustpress-db/tests/sql_guard.rs` fails on a quoted value in a statement. `unsafe` code is denied.
 - **Regex:** Rust's `regex` has no back references or look-arounds. Use `fancy-regex` where the PHP pattern needs
   them, and mind PCRE's character classes.
 - **Line ends:** text files are LF (`.gitattributes`). Golden data that must keep its bytes is marked `-text`. On

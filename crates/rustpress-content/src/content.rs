@@ -1357,7 +1357,7 @@ impl Content<'_> {
         self.delete_object_terms(id).await?;
         let posts = self.writer.table("posts");
         if self.is_hierarchical(&post.post_type) {
-            self.writer.execute(format!("UPDATE {posts} SET post_parent = {} WHERE post_parent = {id} AND post_type = '{}'", post.post_parent, post.post_type.replace('\'', ""))).await?;
+            self.writer.execute_bound(format!("UPDATE {posts} SET post_parent = {} WHERE post_parent = {id} AND post_type = ?", post.post_parent), &[rustpress_db::Val::Str(post.post_type.clone())]).await?;
         }
         // Revisions go with the post; attachments stay, with the grandparent as their parent.
         let revisions = self.db.revision_ids(id).await?;

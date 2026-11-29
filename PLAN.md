@@ -110,8 +110,9 @@ The reference stack, the tools and the working rules are in [AGENTS.md](AGENTS.m
    the post date block with `datetime`).
 4. ~~A tested quick start~~ (done: `compose.yaml` with the released image and WordPress 7.1.5,
    `dev/quickstart-test.sh` in the CI job `Docker image`).
-5. Bound SQL parameters in place of the statements built with `format!`; more workspace lints.
-6. Documentation of the limits, troubleshooting and the architecture.
+5. ~~Bound SQL parameters~~ (done: no text value is formatted into SQL any more, a test guards it; lints against
+   `unsafe`, `dbg!`, `todo!` and `unimplemented!`).
+6. ~~Documentation~~ (done: `docs/limits.md`, `docs/troubleshooting.md`, `docs/architecture.md`).
 7. The dashboard and the block editor at least as fast as the reference.
 
 After the launch: phase 4 of the review (below), tests that run without the reference, small visible differences

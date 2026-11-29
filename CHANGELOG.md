@@ -19,6 +19,10 @@ All notable changes to RustPress. Each release names the WordPress release it fo
 - **Docker Compose** takes the released image and the files of WordPress 7.1.5 (instead of building the image and
   copying whatever `wordpress:latest` brings). CI walks through the quick start with every change: a new site
   through the installer, an imported dump and `WP_HOME`.
+- **Documentation:** [docs/limits.md](docs/limits.md) (what RustPress does not do), [docs/troubleshooting.md](docs/troubleshooting.md)
+  and [docs/architecture.md](docs/architecture.md).
+- **Hardening:** the last text values that were formatted into SQL statements are bound parameters now, and a test
+  keeps it that way; `unsafe` code is denied workspace-wide.
 - **Command line:** `rustpress --help` and `rustpress --version`; an unknown argument is an error instead of starting
   the server. **SIGTERM** stops the server gracefully.
 
