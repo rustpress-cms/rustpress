@@ -713,6 +713,7 @@ async fn debug_data(ctx: &Ctx<'_>) -> Vec<Section> {
 
     // Constants
     let undefined = || tr("Undefined");
+    let address = rustpress_core::options::address_constants();
     let dir = |p: PathBuf| path_string(&p);
     info.push(Section {
         id: "wp-constants",
@@ -726,8 +727,16 @@ async fn debug_data(ctx: &Ctx<'_>) -> Vec<Section> {
                 format!("{}/", path_string(&root)),
             )
             .private(),
-            field("WP_HOME", "WP_HOME".into(), undefined()).debug("undefined"),
-            field("WP_SITEURL", "WP_SITEURL".into(), undefined()).debug("undefined"),
+            match &address.home {
+                Some(home) => field("WP_HOME", "WP_HOME".into(), home.clone()).debug(home.clone()),
+                None => field("WP_HOME", "WP_HOME".into(), undefined()).debug("undefined"),
+            },
+            match &address.siteurl {
+                Some(url) => {
+                    field("WP_SITEURL", "WP_SITEURL".into(), url.clone()).debug(url.clone())
+                }
+                None => field("WP_SITEURL", "WP_SITEURL".into(), undefined()).debug("undefined"),
+            },
             field(
                 "WP_CONTENT_DIR",
                 "WP_CONTENT_DIR".into(),

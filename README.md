@@ -30,7 +30,7 @@ Run `rustpress check` with the site's configuration (the same `RUSTPRESS_*` vari
 ```text
 $ RUSTPRESS_DATABASE_URL=mysql://user:pass@localhost/wordpress RUSTPRESS_WP_ROOT=/var/www/html rustpress check
 [ok  ] WordPress files 7.1.5: the release RustPress follows
-[ok  ] Address: https://example.com (stored in the database; requests for another host are redirected there, set RUSTPRESS_SITE_URL to try the site elsewhere)
+[ok  ] Address: https://example.com (stored in the database; requests for another host are redirected there, define WP_HOME and WP_SITEURL to try the site elsewhere)
 [ok  ] Theme twentytwentyfive: block theme, runs as it is
 [ok  ] Plugin wordpress-seo/wp-seo.php 28.8: native module
 [no  ] Plugin elementor/elementor.php 3.30.0: PHP plugin without a native module; RustPress ignores it
@@ -109,6 +109,8 @@ listen       = "127.0.0.1:3000"
 reload_secs  = 60                # options and theme are re-read this often
 allow_writes = false             # true: sign-in, comments and wp-admin
 branding     = true              # false: WordPress' texts and logo in wp-admin
+wp_home      = "http://localhost:3000"   # like WP_HOME: the site's address instead of the stored one
+wp_siteurl   = "http://localhost:3000"   # like WP_SITEURL
 ```
 
 | Variable | Meaning |
@@ -121,6 +123,7 @@ branding     = true              # false: WordPress' texts and logo in wp-admin
 | `RUSTPRESS_ALLOW_WRITES` | `1` enables writing (sign-in, admin, comments) |
 | `RUSTPRESS_BRANDING` | `0` shows WordPress' texts and logo in the administration instead of RustPress' (for comparisons) |
 | `RUSTPRESS_TRUSTED_PROXIES` | reverse proxies whose `X-Forwarded-*` headers are trusted |
+| `RUSTPRESS_WP_HOME`, `RUSTPRESS_WP_SITEURL` | the site's address and the WordPress address instead of the `home` and `siteurl` options, like `WP_HOME` and `WP_SITEURL` (which are read from `wp-config.php` otherwise) |
 | `RUSTPRESS_SMTP_URL`, `RUSTPRESS_MAIL_FROM` | outgoing mail; without an SMTP server it goes to the host's `sendmail` like PHP's `mail()` (`RUSTPRESS_SENDMAIL` names another program, `off` sends nothing) |
 
 Without `allow_writes` the database session is `READ ONLY` and the administration area stays closed; contact forms (Contact Form 7, WPForms Lite) can still be sent, since they only send e-mail. TLS is left to a reverse proxy.
@@ -148,7 +151,7 @@ docker compose exec -T db sh -c 'mariadb -uwordpress -p"$MARIADB_PASSWORD" wordp
 docker compose up -d
 ```
 
-The site keeps the address stored in the dump (`siteurl` and `home`).
+The site keeps the address stored in the dump (`siteurl` and `home`) and redirects every request there. To try a copy at another address, set `WP_HOME` in `.env` (or define `WP_HOME` and `WP_SITEURL` in `wp-config.php`, as for WordPress); RustPress reads literal values of these constants, not expressions such as `'http://' . $_SERVER['HTTP_HOST']`. Links written into the content keep the old address, as in WordPress.
 
 ## Shared hosting (CGI)
 

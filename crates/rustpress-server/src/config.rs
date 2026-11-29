@@ -8,12 +8,15 @@
 //! reload_secs  = 60
 //! branding     = true
 //! trusted_proxies = ["127.0.0.1"]
+//! wp_home      = "http://localhost:3000"   # WP_HOME
+//! wp_siteurl   = "http://localhost:3000"   # WP_SITEURL
 //! ```
 //!
 //! Environment: `RUSTPRESS_CONFIG` (path of the TOML file), `RUSTPRESS_DATABASE_URL`, `RUSTPRESS_ALLOW_WRITES`,
 //! `RUSTPRESS_WP_CONFIG`, `RUSTPRESS_BRANDING`,
 //! `RUSTPRESS_TABLE_PREFIX`, `RUSTPRESS_WP_ROOT`, `RUSTPRESS_LISTEN`, `RUSTPRESS_RELOAD_SECS`,
-//! `RUSTPRESS_TRUSTED_PROXIES` (addresses separated by commas). The administration reads
+//! `RUSTPRESS_TRUSTED_PROXIES` (addresses separated by commas), `RUSTPRESS_WP_HOME` and `RUSTPRESS_WP_SITEURL` (like the
+//! constants `WP_HOME` and `WP_SITEURL` of `wp-config.php`, which are read otherwise). The administration reads
 //! `RUSTPRESS_MAX_UPLOAD_SIZE` (bytes, `wp_max_upload_size()`, 64 MiB by default) itself.
 
 use std::path::PathBuf;
@@ -40,6 +43,11 @@ pub struct Config {
     /// The administration, the sign-in and the toolbar name RustPress instead of WordPress and show its logo
     /// (`rustpress_core::brand`). `false` keeps WordPress' texts, for comparing the administration with WordPress.
     pub branding: bool,
+    /// `WP_HOME`: the site's address in place of the `home` option, as the constant of `wp-config.php` (which is
+    /// read when this is not set). To try a copy of a live site at another address.
+    pub wp_home: Option<String>,
+    /// `WP_SITEURL`: the WordPress address in place of the `siteurl` option, like `wp_home`.
+    pub wp_siteurl: Option<String>,
     /// The one request of a CGI run came in over HTTPS (`is_ssl()`): like `home_url()` and `site_url()` in
     /// WordPress, the links then use `https` whatever scheme the `home` and `siteurl` options name.
     #[serde(skip)]
@@ -58,6 +66,8 @@ impl Default for Config {
             wp_config: None,
             trusted_proxies: Vec::new(),
             branding: true,
+            wp_home: None,
+            wp_siteurl: None,
             request_https: false,
         }
     }
@@ -147,6 +157,12 @@ impl Config {
         if let Ok(v) = std::env::var("RUSTPRESS_WP_CONFIG") {
             config.wp_config = Some(v.into());
         }
+        if let Ok(v) = std::env::var("RUSTPRESS_WP_HOME") {
+            config.wp_home = Some(v);
+        }
+        if let Ok(v) = std::env::var("RUSTPRESS_WP_SITEURL") {
+            config.wp_siteurl = Some(v);
+        }
         if let Ok(v) = std::env::var("RUSTPRESS_TRUSTED_PROXIES") {
             config.trusted_proxies = v
                 .split(',')
@@ -171,6 +187,26 @@ impl Config {
             }
         }
         Ok(config)
+    }
+
+    /// `WP_HOME` and `WP_SITEURL`: the configured ones, else the constants of `wp-config.php`. An empty value counts as
+    /// not defined.
+    pub fn address_constants(&self) -> rustpress_core::options::AddressConstants {
+        let constants = self
+            .wp_config_path()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .map(|text| rustpress_auth::salts::parse_config_constants(&text))
+            .unwrap_or_default();
+        let pick = |given: &Option<String>, name: &str| {
+            given
+                .clone()
+                .or_else(|| constants.get(name).cloned())
+                .filter(|v| !v.trim().is_empty())
+        };
+        rustpress_core::options::AddressConstants {
+            home: pick(&self.wp_home, "WP_HOME"),
+            siteurl: pick(&self.wp_siteurl, "WP_SITEURL"),
+        }
     }
 
     /// The `wp-config.php` of the site: the configured one, else the one in `wp_root` or the directory above it
@@ -269,6 +305,33 @@ mod tests {
         assert_eq!(c.listen, "0.0.0.0:80");
         assert_eq!(c.table_prefix, "wp_");
         assert_eq!(c.reload_secs, 60);
+    }
+
+    #[test]
+    fn address_constants_from_wp_config_or_the_configuration() {
+        let dir = std::env::temp_dir().join(format!("rustpress-address-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("wp-config.php"),
+            "<?php\ndefine( 'WP_HOME', 'http://localhost:3000/' );\ndefine( 'WP_SITEURL', '' );\n",
+        )
+        .unwrap();
+        let mut config = Config {
+            wp_root: dir.clone(),
+            ..Config::default()
+        };
+        let constants = config.address_constants();
+        assert_eq!(constants.home.as_deref(), Some("http://localhost:3000/"));
+        assert_eq!(constants.siteurl, None);
+        config.wp_home = Some("https://copy.example".into());
+        config.wp_siteurl = Some("https://copy.example/wp".into());
+        let constants = config.address_constants();
+        assert_eq!(constants.home.as_deref(), Some("https://copy.example"));
+        assert_eq!(
+            constants.siteurl.as_deref(),
+            Some("https://copy.example/wp")
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

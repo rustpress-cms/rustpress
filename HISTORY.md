@@ -1629,3 +1629,30 @@ body: `ThemeAccess::is_block_theme()` is `!is_ported()`, so the theme went down 
   the 503 page, 200 for the feed, sitemap, embed, `robots.txt`, REST and `wp-login.php`, the notice on the dashboard
   and `themes.php`, `rustpress check` with exit code 2, the warning at start and SIGTERM. Nothing changes for a
   supported theme (the goldens and the compat run).
+
+### The site address: `WP_HOME` and `WP_SITEURL` (2026-11-29)
+
+A copy of a live site, tried at `localhost`, redirected every request to the live address, because the constants of
+`wp-config.php` that WordPress offers for this were not read (only the undocumented `RUSTPRESS_SITE_URL` of the
+comparison scripts did something similar).
+
+- `_config_wp_home()` and `_config_wp_siteurl()` on `option_home`/`option_siteurl`: literal `define()`s of `WP_HOME`
+  and `WP_SITEURL` in `wp-config.php`, or `wp_home`/`wp_siteurl` in the configuration (`RUSTPRESS_WP_HOME`,
+  `RUSTPRESS_WP_SITEURL`), which win, replace the options untrailingslashed
+  (`rustpress_core::options::set_address_constants()`, applied in `Options::load()`). An empty value counts as not
+  defined (WordPress would then use an empty address). Constants built from expressions (`'http://' .
+  $_SERVER['HTTP_HOST']`) are not evaluated.
+- The administration as with the constants: `options-general.php` disables the two fields (`disabled( defined(
+  'WP_SITEURL' ) )`, the class ` disabled`) and leaves out the description under the site address; `options.php`
+  leaves `siteurl`/`home` out of the allowed options of `general` and shows them disabled in the list of all
+  options; Site Health lists the two values under "WordPress Constants".
+- `RUSTPRESS_SITE_URL` stays as it was for the comparison scripts: it replaces both options, but the screens show no
+  constant.
+- `rustpress check` prints `WP_HOME` and the stored address; README, website, `.env.example` and `compose.yaml`
+  (`WP_HOME` in `.env`) describe it.
+- Compared in the cloud container with WordPress 7.1.5 (`php -S` and RustPress on the same port one after the other,
+  stored address `https://example.com`, both constants defined, `WP_SITEURL` with a trailing slash): the home page,
+  a post, a page, the feed, the REST post, the canonical redirects of `?p=1` and a path without its slash,
+  `options-general.php` and `options.php` are equal except time, the upload limit and, on the post, one
+  `dns-prefetch` for `//localhost` that WordPress prints because `php -S` reports `127.0.0.1` as `SERVER_NAME`
+  (`wp_dependencies_unique_hosts()`); the `Location` of a redirect is relative in RustPress, as before.

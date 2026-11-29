@@ -13,7 +13,7 @@ Unterstützt werden **Block-Themes** (`theme.json` + HTML-Templates; geprüft mi
 ```text
 $ RUSTPRESS_DATABASE_URL=mysql://user:pass@localhost/wordpress RUSTPRESS_WP_ROOT=/var/www/html rustpress check
 [ok  ] WordPress files 7.1.5: the release RustPress follows
-[ok  ] Address: https://example.com (stored in the database; requests for another host are redirected there, set RUSTPRESS_SITE_URL to try the site elsewhere)
+[ok  ] Address: https://example.com (stored in the database; requests for another host are redirected there, define WP_HOME and WP_SITEURL to try the site elsewhere)
 [ok  ] Theme twentytwentyfive: block theme, runs as it is
 [ok  ] Plugin wordpress-seo/wp-seo.php 28.8: native module
 [no  ] Plugin elementor/elementor.php 3.30.0: PHP plugin without a native module; RustPress ignores it
@@ -76,9 +76,11 @@ table_prefix = "wp_"
 wp_root      = "/var/www/html"   # enthält wp-content/ und wp-includes/
 listen       = "127.0.0.1:3000"
 reload_secs  = 60                # Optionen und Theme werden so oft neu gelesen
+wp_home      = "http://localhost:3000"   # wie WP_HOME: die Adresse der Seite statt der gespeicherten
+wp_siteurl   = "http://localhost:3000"   # wie WP_SITEURL
 ```
 
-`RUSTPRESS_DATABASE_URL`, `RUSTPRESS_TABLE_PREFIX`, `RUSTPRESS_WP_ROOT`, `RUSTPRESS_LISTEN`, `RUSTPRESS_RELOAD_SECS` überschreiben die Datei. Ohne `allow_writes = true` (`RUSTPRESS_ALLOW_WRITES=1`) läuft die Datenbankverbindung in einer `READ ONLY`-Session, und Anmeldung und Verwaltung bleiben geschlossen; Kontaktformulare (Contact Form 7, WPForms Lite) lassen sich trotzdem absenden, sie verschicken nur E-Mails. TLS übernimmt ein vorgeschalteter Proxy. Verwaltung, Anmeldung und Werkzeugleiste zeigen RustPress statt WordPress (Name, Logo, Hilfe-Links); `branding = false` (`RUSTPRESS_BRANDING=0`) stellt die Texte von WordPress wieder her.
+`RUSTPRESS_DATABASE_URL`, `RUSTPRESS_TABLE_PREFIX`, `RUSTPRESS_WP_ROOT`, `RUSTPRESS_LISTEN`, `RUSTPRESS_RELOAD_SECS`, `RUSTPRESS_WP_HOME`, `RUSTPRESS_WP_SITEURL` überschreiben die Datei. Ohne `wp_home`/`wp_siteurl` gelten die Konstanten `WP_HOME` und `WP_SITEURL` aus `wp-config.php`, wie bei WordPress. Ohne `allow_writes = true` (`RUSTPRESS_ALLOW_WRITES=1`) läuft die Datenbankverbindung in einer `READ ONLY`-Session, und Anmeldung und Verwaltung bleiben geschlossen; Kontaktformulare (Contact Form 7, WPForms Lite) lassen sich trotzdem absenden, sie verschicken nur E-Mails. TLS übernimmt ein vorgeschalteter Proxy. Verwaltung, Anmeldung und Werkzeugleiste zeigen RustPress statt WordPress (Name, Logo, Hilfe-Links); `branding = false` (`RUSTPRESS_BRANDING=0`) stellt die Texte von WordPress wieder her.
 
 ## Mit Docker betreiben
 
@@ -97,7 +99,7 @@ docker compose exec -T db sh -c 'mariadb -uwordpress -p"$MARIADB_PASSWORD" wordp
 docker compose up -d
 ```
 
-Die Seite behält die Adresse aus dem Dump (`siteurl` und `home`).
+Die Seite behält die Adresse aus dem Dump (`siteurl` und `home`) und leitet jede Anfrage dorthin um. Um eine Kopie unter einer anderen Adresse auszuprobieren, `WP_HOME` in `.env` setzen (oder wie bei WordPress `WP_HOME` und `WP_SITEURL` in `wp-config.php` definieren); RustPress liest feste Werte dieser Konstanten, keine Ausdrücke wie `'http://' . $_SERVER['HTTP_HOST']`. Links im Inhalt behalten die alte Adresse, wie bei WordPress.
 
 RustPress lauscht auf Port 3000; TLS übernimmt ein vorgeschalteter Proxy.
 

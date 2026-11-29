@@ -20,6 +20,35 @@ pub fn maybe_unserialize(raw: &str) -> Value {
     Value::Str(raw.as_bytes().to_vec())
 }
 
+/// The `WP_HOME` and `WP_SITEURL` constants of the site: from its `wp-config.php` or the configuration of RustPress
+/// (`wp_home`, `wp_siteurl`). Set once by the server before the options are loaded.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AddressConstants {
+    pub home: Option<String>,
+    pub siteurl: Option<String>,
+}
+
+static ADDRESS_CONSTANTS: std::sync::RwLock<AddressConstants> =
+    std::sync::RwLock::new(AddressConstants {
+        home: None,
+        siteurl: None,
+    });
+
+/// Defines `WP_HOME` and `WP_SITEURL` for the options loaded from now on.
+pub fn set_address_constants(constants: AddressConstants) {
+    if let Ok(mut current) = ADDRESS_CONSTANTS.write() {
+        *current = constants;
+    }
+}
+
+/// The `WP_HOME` and `WP_SITEURL` defined for the site (`defined( 'WP_HOME' )`).
+pub fn address_constants() -> AddressConstants {
+    ADDRESS_CONSTANTS
+        .read()
+        .map(|c| c.clone())
+        .unwrap_or_default()
+}
+
 /// Autoloaded options in memory, everything else fetched on demand.
 #[derive(Debug, Clone, Default)]
 pub struct Options {
@@ -30,8 +59,15 @@ impl Options {
     pub async fn load(db: &Db) -> Result<Self> {
         let mut autoloaded: HashMap<String, String> =
             db.autoload_options().await?.into_iter().collect();
-        // Like the `WP_HOME` and `WP_SITEURL` constants: the address the site is served at wins over
-        // the options (a scratch database shared with another server).
+        // `_config_wp_home()` and `_config_wp_siteurl()` on `option_home` and `option_siteurl`.
+        let constants = address_constants();
+        for (name, value) in [("home", constants.home), ("siteurl", constants.siteurl)] {
+            if let Some(value) = value {
+                autoloaded.insert(name.to_owned(), crate::urls::untrailingslashit(&value));
+            }
+        }
+        // For comparisons with the reference on another port: the address the site is served at wins over the
+        // options like the constants, but the screens of the administration show no constant.
         if let Ok(url) = std::env::var("RUSTPRESS_SITE_URL") {
             let url = url.trim_end_matches('/').to_owned();
             autoloaded.insert("home".to_owned(), url.clone());
