@@ -91,7 +91,7 @@ cp .env.example .env          # Passwort und Adresse eintragen
 docker compose up -d          # legt ./wordpress mit den WordPress-Dateien an
 ```
 
-Danach die Seite im Browser öffnen und dem Installer folgen. Für eine bestehende Seite zeigt `WORDPRESS_DIR` in `.env` auf ihren WordPress-Ordner, und ihr Datenbank-Dump wird vor dem ersten Start eingespielt:
+Compose nimmt das veröffentlichte Image (`ghcr.io/rustpress-cms/rustpress:0.4`) und die Dateien von WordPress 7.1.5, dem Release, dem RustPress folgt; `docker compose build` baut das Image stattdessen aus dem Checkout. Danach die Seite im Browser öffnen und dem Installer folgen. Für eine bestehende Seite zeigt `WORDPRESS_DIR` in `.env` auf ihren WordPress-Ordner, und ihr Datenbank-Dump wird vor dem ersten Start eingespielt:
 
 ```sh
 docker compose up -d db
@@ -100,6 +100,8 @@ docker compose up -d
 ```
 
 Die Seite behält die Adresse aus dem Dump (`siteurl` und `home`) und leitet jede Anfrage dorthin um. Um eine Kopie unter einer anderen Adresse auszuprobieren, `WP_HOME` in `.env` setzen (oder wie bei WordPress `WP_HOME` und `WP_SITEURL` in `wp-config.php` definieren); RustPress liest feste Werte dieser Konstanten, keine Ausdrücke wie `'http://' . $_SERVER['HTTP_HOST']`. Links im Inhalt behalten die alte Adresse, wie bei WordPress.
+
+`dev/quickstart-test.sh` geht diese Schritte durch (Installer, Import, `WP_HOME`) und prüft jeden; CI führt es bei jeder Änderung aus.
 
 RustPress lauscht auf Port 3000; TLS übernimmt ein vorgeschalteter Proxy.
 

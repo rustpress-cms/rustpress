@@ -36,16 +36,20 @@ services:
       retries: 20
 
   # Copies the WordPress files (wp-includes/, wp-admin/ assets, default themes) once; RustPress serves them.
+  # The release in WORDPRESS_VERSION (dev/wp-bump.sh moves it), so the files match what RustPress follows.
   wp-files:
-    image: wordpress:latest
+    image: wordpress:7.1.5-fpm-alpine
     restart: "no"
     entrypoint: ["sh", "-c", "test -e /var/www/html/wp-includes || cp -a /usr/src/wordpress/. /var/www/html/; chown -R 33:33 /var/www/html/wp-content"]
     volumes:
       - ${WORDPRESS_DIR:-./wordpress}:/var/www/html
 
+  # The released image; `docker compose build` builds it from this checkout instead (RUSTPRESS_IMAGE names
+  # another tag for it).
   rustpress:
+    image: ${RUSTPRESS_IMAGE:-ghcr.io/rustpress-cms/rustpress:0.4}
     build: .
-    image: rustpress
+    pull_policy: missing
     restart: unless-stopped
     # The same user as PHP in the WordPress images, so uploads land with the right owner.
     user: "33:33"

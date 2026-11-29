@@ -129,6 +129,11 @@ jobs:
         with:
           context: .
           push: false
+          load: true
           tags: rustpress:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # The quick start of the README with this image: a new site through the installer, an imported dump and
+      # WP_HOME.
+      - name: Quick start
+        run: RUSTPRESS_IMAGE=rustpress:ci dev/quickstart-test.sh

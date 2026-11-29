@@ -1696,3 +1696,16 @@ did not.
   (recorded in PLAN.md).
 - Not ported: sources of plugins (ACF's `acf/field`), the filters `block_bindings_supported_attributes*` and
   `block_bindings_source_value`, and the format `human-diff` of the post date block.
+
+## A tested quick start (2026-11-29)
+
+- `compose.yaml` runs the released image `ghcr.io/rustpress-cms/rustpress:0.4` (`RUSTPRESS_IMAGE` names another,
+  `docker compose build` builds it from the checkout) and copies the WordPress files from `wordpress:7.1.5-fpm-alpine`
+  instead of `wordpress:latest`, which would bring whatever release is newest. `dev/wp-bump.sh` moves that tag along
+  with `WORDPRESS_VERSION`.
+- `dev/quickstart-test.sh` follows the README in a temporary folder with only `compose.yaml` and `.env.example`:
+  `docker compose up -d`, the redirect to the installer, `install.php?step=2`, the front page, feed, REST index and
+  dashboard after signing in; then the dump of that site into a fresh database as for an existing site, and the same
+  site at another address with `WP_HOME` in `.env`. It also checks that the copied WordPress files are the release in
+  `WORDPRESS_VERSION`.
+- The CI job `Docker image` loads the image it builds and runs the script with it.

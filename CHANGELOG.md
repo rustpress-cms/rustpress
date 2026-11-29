@@ -16,6 +16,9 @@ All notable changes to RustPress. Each release names the WordPress release it fo
   and paragraphs, headings, list items, buttons and images bound to the post's or term's data (date, modified date,
   link, name, description, ...) show those values, as in WordPress. The post date block also follows its binding
   (the modified date of newer blocks).
+- **Docker Compose** takes the released image and the files of WordPress 7.1.5 (instead of building the image and
+  copying whatever `wordpress:latest` brings). CI walks through the quick start with every change: a new site
+  through the installer, an imported dump and `WP_HOME`.
 - **Command line:** `rustpress --help` and `rustpress --version`; an unknown argument is an error instead of starting
   the server. **SIGTERM** stops the server gracefully.
 
