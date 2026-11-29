@@ -108,8 +108,8 @@ The reference stack, the tools and the working rules are in [AGENTS.md](AGENTS.m
    configuration).
 3. ~~Block bindings on the website~~ (done: `process_block_bindings()`, `replace_html()` and the four core sources;
    the post date block with `datetime`).
-4. A tested quick start: `compose.yaml` with the released image and a pinned WordPress image, a CI job that installs
-   and imports.
+4. ~~A tested quick start~~ (done: `compose.yaml` with the released image and WordPress 7.1.5,
+   `dev/quickstart-test.sh` in the CI job `Docker image`).
 5. Bound SQL parameters in place of the statements built with `format!`; more workspace lints.
 6. Documentation of the limits, troubleshooting and the architecture.
 7. The dashboard and the block editor at least as fast as the reference.
