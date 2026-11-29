@@ -3,6 +3,8 @@
 use rustpress_core::formatting::{esc_attr, esc_html, esc_url};
 use rustpress_core::kses::kses_post;
 
+use serde_json::Value;
+
 use crate::Result;
 use crate::content::{post_password_required, the_title_for};
 use crate::render::BlockCtx;
@@ -56,7 +58,89 @@ pub(super) async fn post_title(bc: &BlockCtx<'_>) -> Result<String> {
     Ok(format!("<{tag} {wrapper}>{title}</{tag}>"))
 }
 
+/// `render_block_core_post_date()` of a block with a `datetime`, set or bound (`core/post-data` with its `field`, which
+/// `process_block_bindings()` resolved before).
+fn post_date_of(bc: &BlockCtx<'_>, datetime: &str) -> String {
+    if datetime.is_empty() || datetime == "0" {
+        // A binding can make it empty, e.g. a modified date that is not later than the date of publishing.
+        return String::new();
+    }
+    let site = &bc.env.site;
+    // `strtotime()` of what the binding gave, usually the `c` format of `get_the_date()`.
+    let timestamp = chrono::DateTime::parse_from_rfc3339(datetime)
+        .map(|d| d.timestamp())
+        .or_else(|_| {
+            chrono::NaiveDateTime::parse_from_str(datetime, "%Y-%m-%d %H:%M:%S")
+                .map(|d| d.and_utc().timestamp())
+        })
+        .unwrap_or_else(|_| chrono::Utc::now().timestamp());
+    let format = bc
+        .attr_str("format")
+        .filter(|f| !f.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| site.options.string("date_format", "F j, Y"));
+    let formatted = site.date(&format, timestamp);
+    let mut classes = Vec::new();
+    if let Some(align) = bc.attr_str("textAlign") {
+        classes.push(format!("has-text-align-{align}"));
+    }
+    if has_link_color(bc) {
+        classes.push("has-link-color".to_owned());
+    }
+    let wrapper = bc.wrapper_attributes(&[("class", classes.join(" "))]);
+    format!(
+        "<div {wrapper}><time datetime=\"{}\">{}</time></div>",
+        esc_attr(datetime),
+        esc_html(&formatted)
+    )
+}
+
 pub(super) async fn post_date(bc: &BlockCtx<'_>) -> Result<String> {
+    // A block with a `datetime` attribute, or one bound to a source with arguments; the rest is the block of before
+    // 6.9.
+    let binding = bc
+        .attrs
+        .get("metadata")
+        .and_then(|m| m.get("bindings"))
+        .and_then(|b| b.get("datetime"));
+    let bound = binding.is_some_and(|b| {
+        b.get("source").is_some_and(|v| !v.is_null()) && b.get("args").is_some_and(|v| !v.is_null())
+    });
+    match bc.attrs.get("datetime") {
+        Some(value) if !value.is_null() => {
+            let text = match value {
+                Value::String(s) => s.clone(),
+                Value::Bool(true) => "1".to_owned(),
+                Value::Bool(false) => String::new(),
+                other => other.to_string(),
+            };
+            let html = post_date_of(bc, &text);
+            if html.is_empty() || !bc.attr_bool("isLink") {
+                return Ok(html);
+            }
+            // `isLink` with the post of the context.
+            let Some(post_id) = bc.context.post_id() else {
+                return Ok(html);
+            };
+            let Some(post) = bc.env.site.db.post(post_id).await? else {
+                return Ok(html);
+            };
+            let link = bc.env.site.permalink(&post).await?;
+            return Ok(match (html.find("<time"), html.rfind("</div>")) {
+                (Some(start), Some(end)) => format!(
+                    "{}<a href=\"{}\">{}</a>{}",
+                    &html[..start],
+                    esc_url(&link),
+                    &html[start..end],
+                    &html[end..]
+                ),
+                _ => html,
+            });
+        }
+        // Bound, but the source gave nothing (`null`): `datetime` stays unset and empty.
+        _ if bound => return Ok(String::new()),
+        _ => {}
+    }
     let Some(post) = global_post(bc).await? else {
         return Ok(String::new());
     };

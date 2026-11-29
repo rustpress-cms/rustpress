@@ -5,6 +5,7 @@
 //! ([`supports`], [`layout`], [`elements`], [`dimensions`]) and the server-side
 //! blocks in [`dynamic`].
 
+pub mod bindings;
 pub mod comment_pages;
 pub mod commenter;
 pub mod content;

@@ -1656,3 +1656,43 @@ comparison scripts did something similar).
   `options-general.php` and `options.php` are equal except time, the upload limit and, on the post, one
   `dns-prefetch` for `//localhost` that WordPress prints because `php -S` reports `127.0.0.1` as `SERVER_NAME`
   (`wp_dependencies_unique_hosts()`); the `Location` of a redirect is relative in RustPress, as before.
+
+### Block bindings (2026-11-29)
+
+Synced patterns with overrides showed the pattern's own texts on every post, and blocks bound to a source showed
+their saved placeholder: `WP_Block::render()` resolves the bindings of a block before its HTML is used, and RustPress
+did not.
+
+- `rustpress_blocks::bindings` ports `process_block_bindings()` (with `get_block_bindings_supported_attributes()`:
+  paragraph, heading and list item `content`; image `id`, `url`, `title`, `alt`, `caption`; button `url`, `text`,
+  `linkTarget`, `rel`; post date `datetime`; navigation link and submenu `url`), the expansion of a `__default`
+  binding to every supported attribute (and the computed `metadata`), and the context the sources use. The computed
+  attributes join the block's attributes (not the context handed to the inner blocks), and `replace_html()` puts them
+  into the saved HTML by the `source` of the attribute in block.json: `rich-text`/`html` replace the contents of the
+  first tag of the selector up to the first inner block (`replace_rich_text()` of 7.1, so a nested list stays), after
+  `wp_kses_post()`; `attribute` sets the attribute on the first tag of the selector like `set_attribute()`. A
+  replacement that changed the markup drops the offsets of the inner blocks for the attributes after it.
+- The sources: `core/pattern-overrides` (the `content` of `core/block` by the block's `metadata.name`),
+  `core/post-data` (`date`, `modified` only when later than the date, `link`; `key` as the old name of `field`; the
+  post must be viewable or readable and not password protected; navigation blocks take the post of their `id`),
+  `core/term-data` (`id`, `name`, `link`, `slug`, `description` through `wp_kses_post()`, `parent`, `count`; a
+  taxonomy that is not publicly queryable needs a signed-in viewer) and `core/post-meta` (only meta a module registers
+  for REST, and `footnotes`; protected keys never). A source of a plugin is not known, so its binding changes nothing,
+  as in WordPress for a source that is not registered.
+- `render_block_core_post_date()` of 6.9: a block with a `datetime` (set, or computed by its binding) prints that
+  value, formatted with `wp_date()` after `strtotime()`, and nothing when it is empty (a modified date that is not
+  later); the class `wp-block-post-date__modified-date` only comes from the old `displayType`. Blocks without either
+  render as before.
+- Compared in the cloud container with WordPress 7.1.5 (`php -S`, Twenty Twenty-Five): a synced pattern with a
+  heading, paragraphs (one without a name), a button and an image, used once with overrides (markup, an empty text,
+  `&` in an address, quotes in `alt`, a link in the caption) and once without; posts with paragraphs bound to the
+  date, the modified date and the link, post meta that is not registered, a source that does not exist, term data
+  outside a term loop, a button bound to the link, a list item with a nested list, and four post date blocks (date,
+  modified, format with `isLink`, a fixed `datetime`), one post with a later modified date; a page with a terms query
+  whose term template binds a heading, paragraphs and a button to the term's name, description, count, link and
+  slug. The pages of the posts and the page, their REST answers and the feed are equal, except one environment
+  difference (`dns-prefetch` for `//localhost`, from `php -S`) and one gap found on the way: WordPress' `autoembed()`
+  embeds the paragraph that holds only the address of a post where a template part or an excerpt renders it
+  (recorded in PLAN.md).
+- Not ported: sources of plugins (ACF's `acf/field`), the filters `block_bindings_supported_attributes*` and
+  `block_bindings_source_value`, and the format `human-diff` of the post date block.

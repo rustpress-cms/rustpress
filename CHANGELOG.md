@@ -12,6 +12,10 @@ All notable changes to RustPress. Each release names the WordPress release it fo
 - **The site address:** `WP_HOME` and `WP_SITEURL` in `wp-config.php` (or `wp_home`/`wp_siteurl`,
   `RUSTPRESS_WP_HOME`/`RUSTPRESS_WP_SITEURL`) replace the stored address as in WordPress, so a copy of a live site
   runs at another address; the settings screens show the fields disabled. `WP_HOME` in Compose's `.env`.
+- **Block bindings** on the website: synced patterns with overrides show their overridden texts, links and images,
+  and paragraphs, headings, list items, buttons and images bound to the post's or term's data (date, modified date,
+  link, name, description, ...) show those values, as in WordPress. The post date block also follows its binding
+  (the modified date of newer blocks).
 - **Command line:** `rustpress --help` and `rustpress --version`; an unknown argument is an error instead of starting
   the server. **SIGTERM** stops the server gracefully.
 
