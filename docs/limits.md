@@ -28,7 +28,6 @@ RustPress makes no requests to other servers, with one exception: the plugin dir
 - **Saving in the Customizer.** Its page and the preview work; publishing changes does not.
 - **A language per request** (the user's own language in the administration, Polylang, WPML). The site has one language, and every language with a WordPress language pack works, including right-to-left ones.
 - **Caching of rendered pages.** Pages are rendered on each request (fast enough not to need a page cache plugin, which RustPress makes unnecessary).
-- **The dashboard and the block editor** are slower than WordPress on the same machine. The website is faster.
 - **Small visible differences in the administration**, listed in PLAN.md: the menu fallback `wp_page_menu()` for a menu location whose menu is gone, the delete form of `users.php`, and a few more.
 
 ## Different on purpose

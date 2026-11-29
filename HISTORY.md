@@ -1737,3 +1737,23 @@ did not.
 - `docs/architecture.md`: how a request goes through the crates, the snapshot, reading and writing, themes, blocks,
   native modules, the administration and the tests.
 - Linked from both READMEs and both pages of the website.
+
+## The administration measured again (2026-11-29)
+
+- PLAN.md said that the dashboard and the block editor were slower than the reference. That came from the measurement
+  in "Hardening after the second review", which ran RustPress with `RUSTPRESS_RELOAD_SECS=1` (the snapshot read again
+  on every request) on the copy of the real site. Measured again in the cloud container: WordPress 7.1.5 in the image
+  `wordpress:7.1.5-php8.3-apache` (opcache on) and the release build of RustPress (default `reload_secs`), one after
+  the other on the same database and port, the site in German (`de_DE`), Twenty Twenty-Five, signed in as an
+  administrator. Median of five requests after one to warm up (`dev/admin-bench.sh`, new), WordPress | RustPress in
+  ms: `/wp-admin/` 108 | 39, `post.php?action=edit` 210 | 143, `site-editor.php` 200 | 138, `edit.php` 83 | 32,
+  pages 84 | 31, `upload.php` 70 | 30, `edit-comments.php` 73 | 27, `users.php` 48 | 27, `options-general.php`
+  79 | 40; the editor's REST requests: `types` 27 | 8, `settings` 25 | 7, `posts/1?context=edit` 30 | 13, `users/me`
+  27 | 9, `block-patterns/patterns` 58 | 34, `block-patterns/categories` 21 | 6, `templates` 41 | 7,
+  `block-renderer/core/archives` 25 | 7. In English the numbers are about the same; with `reload_secs = 1` RustPress
+  stays below WordPress as well (`post.php?action=edit` 139 ms).
+- The site is small (the content of a fresh install). The edit screens spend most of their time on the large inline
+  scripts they print, as in WordPress (the preloaded REST answers, the block categories and types, the editor
+  settings; the block editor's page is about 1 MB); that is the lever if larger sites show a difference.
+- `dev/admin-bench.sh BASE USER PASSWORD` signs in and times these addresses; run it against the reference and
+  RustPress on the same database.
