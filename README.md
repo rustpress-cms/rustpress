@@ -49,7 +49,7 @@ If the active theme does not run, the website answers with a notice (status 503)
 | Plugins that RustPress makes unnecessary: page caches, WP Mail SMTP | Multisite, saving in the Customizer (its page and the preview work), PHP in a block theme's `functions.php` beyond simple registrations |
 | Every site language WordPress has a language pack for | Services that need outgoing HTTP (Akismet, reCAPTCHA, update checks) |
 
-The plugins that people need most are ported next: ask for one with a [port request](https://github.com/rustpress-cms/rustpress/issues/new?template=port-request.yml), or port it yourself with [docs/porting-a-plugin.md](docs/porting-a-plugin.md).
+The plugins that people need most are ported next: ask for one with a [port request](https://github.com/rustpress-cms/rustpress/issues/new?template=port-request.yml), or port it yourself with [docs/porting-a-plugin.md](docs/porting-a-plugin.md). [docs/limits.md](docs/limits.md) lists in more detail what RustPress does not do, and [docs/troubleshooting.md](docs/troubleshooting.md) helps when something does not work.
 
 ## Features
 
@@ -212,7 +212,7 @@ RustPress is experimental. It is tested against WordPress 7.1.5 and runs a real 
 
 ## Contributing
 
-Issues and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) has the short version. [AGENTS.md](AGENTS.md) explains how the project works (WordPress as the oracle, the reference stack, golden tests, native plugin modules) for contributors and coding agents alike, and [docs/porting-a-plugin.md](docs/porting-a-plugin.md) walks through porting a plugin step by step. Please run `cargo test --workspace` and `cargo clippy --workspace --all-targets` before opening a pull request. Security issues: please report them privately as described in [SECURITY.md](SECURITY.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+Issues and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) has the short version. [AGENTS.md](AGENTS.md) explains how the project works (WordPress as the oracle, the reference stack, golden tests, native plugin modules) for contributors and coding agents alike, and [docs/porting-a-plugin.md](docs/porting-a-plugin.md) walks through porting a plugin step by step. [docs/architecture.md](docs/architecture.md) shows how a request goes through the crates. Please run `cargo test --workspace` and `cargo clippy --workspace --all-targets` before opening a pull request. Security issues: please report them privately as described in [SECURITY.md](SECURITY.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

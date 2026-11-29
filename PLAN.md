@@ -110,9 +110,11 @@ The reference stack, the tools and the working rules are in [AGENTS.md](AGENTS.m
    the post date block with `datetime`).
 4. ~~A tested quick start~~ (done: `compose.yaml` with the released image and WordPress 7.1.5,
    `dev/quickstart-test.sh` in the CI job `Docker image`).
-5. Bound SQL parameters in place of the statements built with `format!`; more workspace lints.
-6. Documentation of the limits, troubleshooting and the architecture.
-7. The dashboard and the block editor at least as fast as the reference.
+5. ~~Bound SQL parameters~~ (done: no text value is formatted into SQL any more, a test guards it; lints against
+   `unsafe`, `dbg!`, `todo!` and `unimplemented!`).
+6. ~~Documentation~~ (done: `docs/limits.md`, `docs/troubleshooting.md`, `docs/architecture.md`).
+7. ~~The dashboard and the block editor at least as fast as the reference~~ (measured 2026-11-29: faster on every
+   screen and REST request of `dev/admin-bench.sh`; see HISTORY.md).
 
 After the launch: phase 4 of the review (below), tests that run without the reference, small visible differences
 (`wp_page_menu()` fallback, the delete form of `users.php`), saving in the Customizer, and what the port requests ask for.
@@ -185,7 +187,6 @@ After the launch: phase 4 of the review (below), tests that run without the refe
 - `parse-media-shortcode` with a preview (the scripts of `wp-mediaelement`/`wp-playlist`).
 - `wp/v2/block-patterns/patterns`: four remote patterns keep a second space before `/>` that the reference does not have
   (cause not looked at; seen in `dev/rest-sweep.py`).
-- The dashboard and the block editor are still slower than the reference.
 
 **Native plugins**
 - Complianz, next: sending data requests (the REST route `datarequests` with its rate limits in transients, the

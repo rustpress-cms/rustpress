@@ -288,15 +288,14 @@ async fn saved(
     now: i64,
 ) -> Result<()> {
     let options = writer.table("options");
-    let option = |name: &str| {
-        format!("SELECT option_value FROM {options} WHERE option_name = '{name}' LIMIT 1")
-    };
+    let option = format!("SELECT option_value FROM {options} WHERE option_name = ? LIMIT 1");
+    let name = |name: &str| [rustpress_db::Val::Str(name.to_owned())];
     // `WPForms_Lite::update_entry_count()`.
     if counted && form_id != 0 {
         let postmeta = writer.table("postmeta");
         // `EntriesWindow::record()` (before the count changes).
         let stored = writer
-            .column_string(&option("wpforms_entries_count_daily"))
+            .column_string_bound(&option, &name("wpforms_entries_count_daily"))
             .await?
             .into_iter()
             .next();
@@ -391,7 +390,7 @@ async fn saved(
     }
     // `Cache::invalidate()`.
     let generation = writer
-        .column_string(&option("wpforms_dashboard_cache_generation"))
+        .column_string_bound(&option, &name("wpforms_dashboard_cache_generation"))
         .await?
         .into_iter()
         .next()

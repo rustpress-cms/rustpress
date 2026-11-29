@@ -102,6 +102,7 @@ pub fn note_connect(took: std::time::Duration) {
 
 /// The processor time of this process (user and system) in seconds; the rest of a request is waiting for the file
 /// system, the database or the machine. `None` where `getrusage()` does not exist.
+#[allow(unsafe_code)]
 fn cpu_seconds() -> Option<f64> {
     #[cfg(unix)]
     {

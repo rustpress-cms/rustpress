@@ -1709,3 +1709,51 @@ did not.
   site at another address with `WP_HOME` in `.env`. It also checks that the copied WordPress files are the release in
   `WORDPRESS_VERSION`.
 - The CI job `Docker image` loads the image it builds and runs the script with it.
+
+## Bound SQL parameters (2026-11-29)
+
+- The statements built with `format!` were checked one by one. Almost all of them already bound their values; the
+  few that put text into the statement now bind it too: the post type when a deleted post's children move up
+  (`wp_delete_post()`), the taxonomy when a deleted term's children move up (`wp_delete_term()`), the slug that
+  Contact Form 7's install looks up, WPForms Lite's option names, and the table names that the installer and the
+  Complianz tables look up in `information_schema`. Two quoted values were escaped by hand before (`''`, or the quote
+  dropped), which a backslash could have broken.
+- `Writer` has `execute_bound()`, `column_u64_bound()` and `column_string_bound()` for statements with `?`.
+- `crates/rustpress-db/tests/sql_guard.rs` reads every `format!` of the workspace whose text is SQL and fails on a
+  quoted interpolation (`'{…}'`). Two remain, listed in the test with their reason: `SHOW TABLES LIKE` with the
+  validated table prefix (`SHOW` takes no placeholders), and an attachment's ID compared with `meta_value` as text.
+  What `format!` still puts into statements is table names from the validated `Prefix`, column names chosen by the
+  code, placeholder lists and integers.
+- Workspace lints: `unsafe_code` is denied (the one exception is `getrusage()` in the CGI timing), as are clippy's
+  `dbg_macro`, `todo` and `unimplemented`.
+
+## Documentation for users and contributors (2026-11-29)
+
+- `docs/limits.md`: what RustPress does not do, grouped by cause (no PHP, no outgoing connections, not built yet,
+  different on purpose), with pointers to PLAN.md and `compat/known.toml` for the full lists.
+- `docs/troubleshooting.md`: the messages of a server that does not start, the notice of an unsupported theme,
+  redirects to the stored address, missing styles, late changes (`reload_secs`), the closed administration of a
+  read-only site, cookies and keys, uploads, e-mail and CGI. The messages were checked against a running server.
+- `docs/architecture.md`: how a request goes through the crates, the snapshot, reading and writing, themes, blocks,
+  native modules, the administration and the tests.
+- Linked from both READMEs and both pages of the website.
+
+## The administration measured again (2026-11-29)
+
+- PLAN.md said that the dashboard and the block editor were slower than the reference. That came from the measurement
+  in "Hardening after the second review", which ran RustPress with `RUSTPRESS_RELOAD_SECS=1` (the snapshot read again
+  on every request) on the copy of the real site. Measured again in the cloud container: WordPress 7.1.5 in the image
+  `wordpress:7.1.5-php8.3-apache` (opcache on) and the release build of RustPress (default `reload_secs`), one after
+  the other on the same database and port, the site in German (`de_DE`), Twenty Twenty-Five, signed in as an
+  administrator. Median of five requests after one to warm up (`dev/admin-bench.sh`, new), WordPress | RustPress in
+  ms: `/wp-admin/` 108 | 39, `post.php?action=edit` 210 | 143, `site-editor.php` 200 | 138, `edit.php` 83 | 32,
+  pages 84 | 31, `upload.php` 70 | 30, `edit-comments.php` 73 | 27, `users.php` 48 | 27, `options-general.php`
+  79 | 40; the editor's REST requests: `types` 27 | 8, `settings` 25 | 7, `posts/1?context=edit` 30 | 13, `users/me`
+  27 | 9, `block-patterns/patterns` 58 | 34, `block-patterns/categories` 21 | 6, `templates` 41 | 7,
+  `block-renderer/core/archives` 25 | 7. In English the numbers are about the same; with `reload_secs = 1` RustPress
+  stays below WordPress as well (`post.php?action=edit` 139 ms).
+- The site is small (the content of a fresh install). The edit screens spend most of their time on the large inline
+  scripts they print, as in WordPress (the preloaded REST answers, the block categories and types, the editor
+  settings; the block editor's page is about 1 MB); that is the lever if larger sites show a difference.
+- `dev/admin-bench.sh BASE USER PASSWORD` signs in and times these addresses; run it against the reference and
+  RustPress on the same database.

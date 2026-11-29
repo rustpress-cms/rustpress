@@ -209,7 +209,7 @@ async fn unique_slug(site: &Site, writer: &Writer, slug: &str) -> Result<String>
     let mut candidate = slug.to_owned();
     let mut suffix = 2;
     loop {
-        let taken = writer.column_u64(&format!("SELECT ID FROM {table} WHERE post_name = '{}' AND post_type = 'wpcf7_contact_form' LIMIT 1", candidate.replace('\'', "''"))).await?;
+        let taken = writer.column_u64_bound(&format!("SELECT ID FROM {table} WHERE post_name = ? AND post_type = 'wpcf7_contact_form' LIMIT 1"), &[rustpress_db::Val::Str(candidate.clone())]).await?;
         if taken.is_empty() {
             return Ok(candidate);
         }

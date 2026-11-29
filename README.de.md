@@ -29,7 +29,7 @@ Läuft das aktive Theme nicht, antwortet die Website statt mit einer leeren Seit
 | Plugins, die RustPress überflüssig macht: Seiten-Caches, WP Mail SMTP | Multisite, das Speichern im Customizer (Seite und Vorschau funktionieren), PHP in der `functions.php` eines Block-Themes über einfache Registrierungen hinaus |
 | Jede Sprache, für die WordPress ein Sprachpaket hat | Dienste mit ausgehendem HTTP (Akismet, reCAPTCHA, Update-Prüfung) |
 
-Fehlt ein Plugin, hilft eine [Port-Anfrage](https://github.com/rustpress-cms/rustpress/issues/new?template=port-request.yml); wer selbst nachbauen will, findet die Anleitung in [docs/porting-a-plugin.md](docs/porting-a-plugin.md) (englisch).
+Fehlt ein Plugin, hilft eine [Port-Anfrage](https://github.com/rustpress-cms/rustpress/issues/new?template=port-request.yml); wer selbst nachbauen will, findet die Anleitung in [docs/porting-a-plugin.md](docs/porting-a-plugin.md) (englisch). Was RustPress nicht kann, steht ausführlicher in [docs/limits.md](docs/limits.md), Hilfe bei Problemen in [docs/troubleshooting.md](docs/troubleshooting.md) (beide englisch).
 
 ## Was funktioniert
 
@@ -111,7 +111,7 @@ RustPress kennt keine Sprache im Code. Texte, Monats- und Wochentagsnamen, Anfü
 
 ## Entwickeln und testen
 
-Wie am Projekt gearbeitet wird (WordPress als Orakel, Referenz-Stack, Golden-Tests, native Plugin-Module), steht für Mitwirkende und Coding-Agents in [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md) und [docs/porting-a-plugin.md](docs/porting-a-plugin.md) (alle englisch). Sicherheitslücken bitte vertraulich melden, siehe [SECURITY.md](SECURITY.md).
+Wie am Projekt gearbeitet wird (WordPress als Orakel, Referenz-Stack, Golden-Tests, native Plugin-Module), steht für Mitwirkende und Coding-Agents in [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), [docs/porting-a-plugin.md](docs/porting-a-plugin.md) und [docs/architecture.md](docs/architecture.md) (alle englisch). Sicherheitslücken bitte vertraulich melden, siehe [SECURITY.md](SECURITY.md).
 
 Die Tests vergleichen RustPress mit einem echten WordPress. Dafür gibt es einen Referenz-Stack (rootless Podman in WSL2; MariaDB auf `:3306`, WordPress 7 mit Twenty Twenty-Five auf `:8080`):
 

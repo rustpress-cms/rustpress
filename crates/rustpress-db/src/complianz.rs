@@ -24,7 +24,7 @@ impl Db {
 
     async fn complianz_rows(&self, name: &str) -> Result<Vec<Vec<(String, Option<String>)>>> {
         let table = self.prefix.table(name);
-        let columns: Vec<String> = match sqlx::query_scalar(AssertSqlSafe(format!("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{}{name}' ORDER BY ORDINAL_POSITION", self.prefix.as_str()))).fetch_all(&self.pool).await {
+        let columns: Vec<String> = match sqlx::query_scalar("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION").bind(&table).fetch_all(&self.pool).await {
             Ok(columns) => columns,
             Err(_) => return Ok(Vec::new()),
         };
