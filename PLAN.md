@@ -116,7 +116,8 @@ is done; see HISTORY.md.
    PHP and no module renders, embeds without a stored answer, Multisite by its tables, multilingual plugins).
 5. ~~Small visible differences~~ (done: the `wp_page_menu()` fallback, the delete form of `users.php`, the
    double space in remote patterns, which was the missing `wp_kses_post()` of the pattern directory).
-6. Cleanup: `let _ =` that hide errors, duplicate helpers, the second kses in `core/plugins.rs`.
+6. ~~Cleanup~~ (done: the plugin descriptions go through the shared kses, one PHP `(int)` cast instead of 13 copies,
+   failed loop primes are logged, dead silencer lines and their functions removed).
 7. Launch evidence: a compat run with the release build, the URL counts of README and PLAN, the speed section, the
    plugin table.
 

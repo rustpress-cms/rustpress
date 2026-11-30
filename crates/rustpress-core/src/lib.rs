@@ -22,6 +22,7 @@ mod kses_post_table;
 pub mod locale;
 pub mod native;
 pub mod options;
+pub mod php;
 pub mod php_lit;
 pub mod plugins;
 pub mod query;

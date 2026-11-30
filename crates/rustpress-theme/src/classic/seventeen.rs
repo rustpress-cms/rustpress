@@ -1780,23 +1780,6 @@ async fn main_template(ctx: &Ctx<'_>) -> Result<String> {
 }
 // ------------------------------------------------------------------------ head
 
-/// jQuery's versions as `script-loader.php` registers them.
-fn script_version(wp_root: &std::path::Path, handle: &str, default: &str) -> String {
-    let text = read(&wp_root.join("wp-includes").join("script-loader.php")).unwrap_or_default();
-    let marker = format!("'{handle}'");
-    for line in text.lines() {
-        if line
-            .trim_start()
-            .starts_with(&format!("$scripts->add( {marker},"))
-            && let Some(rest) = line.rsplit("array(),").next()
-            && let Some(v) = rest.split('\'').nth(1)
-        {
-            return v.to_owned();
-        }
-    }
-    default.to_owned()
-}
-
 /// The head, and what the plugins print on `wp_body_open` and in `wp_footer` (they work it out with the head).
 async fn head(
     ctx: &Ctx<'_>,
@@ -2046,8 +2029,8 @@ async fn head(
     // The plugins' scripts are queued first; the theme's global script needs jQuery.
     let mut printer = crate::plugin_assets::ScriptPrinter::new(
         &includes_url,
-        &script_version(wp_root, "jquery-core", "3.7.1"),
-        &script_version(wp_root, "jquery-migrate", "3.4.1"),
+        &super::script_version(wp_root, "jquery-core", "3.7.1"),
+        &super::script_version(wp_root, "jquery-migrate", "3.4.1"),
     )
     .with_packages(wp_root, site);
     // `customize-preview`, queued first, needs jQuery (through `customize-base`).
@@ -2226,8 +2209,8 @@ async fn wp_footer(
     let plugin_assets = site.plugins.assets_for(site, Some(ctx.q), None).await;
     let mut printer = crate::plugin_assets::ScriptPrinter::new(
         &site.site_url("wp-includes"),
-        &script_version(wp_root, "jquery-core", "3.7.1"),
-        &script_version(wp_root, "jquery-migrate", "3.4.1"),
+        &super::script_version(wp_root, "jquery-core", "3.7.1"),
+        &super::script_version(wp_root, "jquery-migrate", "3.4.1"),
     )
     .with_packages(wp_root, site);
     if ctx
@@ -2343,8 +2326,8 @@ async fn preview_footer_scripts(
     let plugin_assets = site.plugins.assets_for(site, Some(ctx.q), None).await;
     let mut printer = crate::plugin_assets::ScriptPrinter::new(
         &site.site_url("wp-includes"),
-        &script_version(wp_root, "jquery-core", "3.7.1"),
-        &script_version(wp_root, "jquery-migrate", "3.4.1"),
+        &super::script_version(wp_root, "jquery-core", "3.7.1"),
+        &super::script_version(wp_root, "jquery-migrate", "3.4.1"),
     )
     .with_packages(wp_root, site);
     printer.mark_printed(&["jquery"]);

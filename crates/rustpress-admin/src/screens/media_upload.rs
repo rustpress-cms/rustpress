@@ -20,6 +20,7 @@ use super::meta_boxes::submit_button;
 use super::{AdminResponse, Ctx, die, page_headers, render};
 use crate::chrome::{Assets, FrameKind, Screen};
 use crate::content::{Content, PostData};
+pub(super) use rustpress_core::php::int_cast as php_int;
 
 const URL_SCRIPT: &str = include_str!("../data/media_upload_url.tpl");
 const URL_FORM: &str = include_str!("../data/media_upload_url_form.tpl");
@@ -27,20 +28,6 @@ const GALLERY: &str = include_str!("../data/media_upload_gallery.tpl");
 
 /// The form of the upload tab in `media_upload_form()`: only what depends on the request is filled in.
 const PRELOAD_SCRIPT: &str = "\t<script>\n\tjQuery(function($){\n\t\tvar preloaded = $(\".media-item.preloaded\");\n\t\tif ( preloaded.length > 0 ) {\n\t\t\tpreloaded.each(function(){prepareMediaItem({id:this.id.replace(/[^0-9]/g, '')},'');});\n\t\t}\n\t\tupdateMediaForm();\n\t});\n\t</script>\n";
-
-/// `(int) $value`.
-pub(super) fn php_int(value: &str) -> i64 {
-    let value = value.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
-    let (negative, digits) = match value.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, value.strip_prefix('+').unwrap_or(value)),
-    };
-    let end = digits
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(digits.len());
-    let number = digits[..end].parse::<i64>().unwrap_or(0);
-    if negative { -number } else { number }
-}
 
 /// `get_post( $value )` of an argument: only what `is_numeric()` accepts is an ID.
 fn numeric_id(value: &str) -> i64 {

@@ -23,6 +23,7 @@ use rustpress_core::{QueryResult, Result, Site};
 use rustpress_db::{Post, User};
 
 use options::Options;
+pub use rustpress_core::php::int_cast as php_int;
 
 /// `WPSEO_VERSION`.
 pub const VERSION: &str = "28.8";
@@ -82,17 +83,6 @@ pub struct Page<'a> {
     pub custom_query_loop: bool,
     pub pagination_next: Option<String>,
     pub pagination_previous: Option<String>,
-}
-
-/// `(int) $string`: the leading number.
-pub fn php_int(s: &str) -> i64 {
-    let s = s.trim_start();
-    let (sign, digits) = match s.strip_prefix('-') {
-        Some(rest) => (-1, rest),
-        None => (1, s.strip_prefix('+').unwrap_or(s)),
-    };
-    let digits: String = digits.chars().take_while(char::is_ascii_digit).collect();
-    sign * digits.parse::<i64>().unwrap_or(0)
 }
 
 /// `urldecode()`.

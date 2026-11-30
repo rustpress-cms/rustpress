@@ -1,6 +1,7 @@
 //! Data WordPress attaches to core scripts when they are enqueued (`wp_enqueue_scripts`, `admin_enqueue_scripts`).
 
 use rustpress_core::Site;
+use rustpress_core::php::absint;
 
 /// `wp_localize_jquery_ui_datepicker()`: the inline script after `jquery-ui-datepicker` with the defaults of the
 /// date picker in the site's language and date format.
@@ -52,12 +53,4 @@ pub fn jquery_ui_datepicker(site: &Site) -> String {
     // `JSON_HEX_TAG`.
     let json = json.replace('<', "\\u003C").replace('>', "\\u003E");
     format!("jQuery(function(jQuery){{jQuery.datepicker.setDefaults({json});}});")
-}
-
-/// `absint()` of an option: the leading digits, without sign.
-fn absint(text: &str) -> u64 {
-    let t = text.trim_start();
-    let t = t.strip_prefix(['-', '+']).unwrap_or(t);
-    let digits: String = t.chars().take_while(char::is_ascii_digit).collect();
-    digits.parse().unwrap_or(0)
 }

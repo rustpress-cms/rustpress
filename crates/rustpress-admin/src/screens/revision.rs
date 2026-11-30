@@ -3,7 +3,7 @@
 
 use rustpress_auth::CurrentUser;
 use rustpress_core::OrLog;
-use rustpress_core::formatting::{esc_attr, esc_html, esc_url};
+use rustpress_core::formatting::{esc_html, esc_url};
 use rustpress_core::i18n::sprintf;
 use rustpress_core::text_diff::{DiffArgs, TableLabels, wp_text_diff};
 use rustpress_db::{Order, OrderBy, Post, PostQuery};
@@ -13,17 +13,9 @@ use super::ajax::json as json_response;
 use super::{AdminEnv, AdminRequest, AdminResponse, Ctx, die, redirect, render};
 use crate::chrome::{Assets, Help, HelpTab, Screen};
 use crate::content::{Content, PostData};
+use rustpress_core::php::absint;
 
 const TEMPLATES: &str = include_str!("../data/revision_templates.html");
-
-/// `absint()`.
-fn absint(value: &str) -> u64 {
-    value
-        .trim()
-        .parse::<i64>()
-        .map(i64::unsigned_abs)
-        .unwrap_or(0)
-}
 
 /// `wp_is_post_autosave()`.
 fn is_autosave(revision: &Post) -> bool {
@@ -471,7 +463,6 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
         localize: vec![("revisions".into(), "_wpRevisionsSettings".into(), settings)],
         ..Default::default()
     };
-    let _ = (esc_attr(""), to);
     render(ctx, &screen, &content, &assets).await
 }
 

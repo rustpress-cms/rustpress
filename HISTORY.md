@@ -1918,3 +1918,22 @@ Item 5 of the plan of 2026-11-30.
   (`list_pages()`, now with `depth`, `link_before` and `link_after`); the wrapper was compared with the output of
   `wp_page_menu()` in the reference.
 
+## Cleanup (2026-11-30)
+
+Item 6 of the plan of 2026-11-30.
+
+- **The second kses.** `core/plugins.rs` had its own small `wp_kses()` for the plugin headers. `_get_plugin_data_markup_translate()`
+  calls `wp_kses()` with `a`, `abbr`, `acronym`, `code`, `em` and `strong` for the description and `wp_kses_data()`
+  for the other fields; both now use `core::kses`. Four headers are compared with the output of WordPress 7.1.5
+  (`plugin_kses_golden.json`).
+- **PHP's `(int)`.** Thirteen copies of an integer cast of a string (`php_int`, `intval`, `absint`) in the blocks,
+  the plugin modules, the administration and the theme are replaced by `rustpress_core::php::{int_cast, absint}`,
+  which follow PHP 8: leading whitespace, a sign, a float or an exponent (`"1e3"` is 1000), saturation at the limits.
+  `php_int_golden.json` was recorded with PHP 8.3.
+- **Errors no longer swallowed.** The primes of the loop (posts, comments, the editor hints) log a failed query with
+  `or_log()` instead of `let _ =`; the page still renders, as in WordPress, which ignores a failed cache prime.
+  Saving application password usage keeps ignoring a failure, as `WP_Application_Passwords::record_application_password_usage()`
+  does.
+- **Dead code.** `let _ = ...` lines that only silenced unused imports or functions are gone with what they silenced
+  (`editor_notices_script()`, `column_info_hidden()`, imports in posts, boot page, site editor, revisions and media).
+  `script_version()` of the three classic themes is one function in `classic/mod.rs`.

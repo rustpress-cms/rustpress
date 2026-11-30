@@ -57,81 +57,28 @@ impl PluginInfo {
     }
 }
 
-/// `wp_kses()` with the tags of plugin descriptions: links, `abbr`, `acronym`, `code`, `em` and `strong`.
+/// `wp_kses()` with the tags of plugin descriptions (`$allowed_tags` of `_get_plugin_data_markup_translate()`, and
+/// `$plugins_allowedtags` of `wp_plugin_update_row()`): links, `abbr`, `acronym`, `code`, `em` and `strong`.
 pub fn kses_description(text: &str) -> String {
-    kses(text, |name| match name {
-        "a" => Some(&["href", "title"]),
-        "abbr" | "acronym" => Some(&["title"]),
-        "code" | "em" | "strong" => Some(&[]),
-        _ => None,
-    })
+    static ALLOWED: std::sync::OnceLock<crate::kses::Allowed> = std::sync::OnceLock::new();
+    crate::kses::kses(
+        text,
+        ALLOWED.get_or_init(|| {
+            crate::kses::Allowed::tags(&[
+                ("abbr", &["title"]),
+                ("acronym", &["title"]),
+                ("code", &[]),
+                ("em", &[]),
+                ("strong", &[]),
+                ("a", &["href", "title"]),
+            ])
+        }),
+    )
 }
 
 /// `wp_kses_data()`: the tags `$allowedtags` of WordPress allows.
 pub fn kses_data(text: &str) -> String {
-    kses(text, |name| match name {
-        "a" => Some(&["href", "title"]),
-        "abbr" | "acronym" => Some(&["title"]),
-        "blockquote" | "q" => Some(&["cite"]),
-        "del" => Some(&["datetime"]),
-        "b" | "cite" | "code" | "em" | "i" | "strike" | "strong" => Some(&[]),
-        _ => None,
-    })
-}
-
-/// `wp_kses()` with a table of the allowed tags and the attributes each one keeps.
-fn kses(text: &str, tags: impl Fn(&str) -> Option<&'static [&'static str]>) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(start) = rest.find('<') {
-        out.push_str(&rest[..start]);
-        let Some(end) = rest[start..].find('>') else {
-            rest = "";
-            break;
-        };
-        let tag = &rest[start + 1..start + end];
-        rest = &rest[start + end + 1..];
-        let closing = tag.starts_with('/');
-        let body = tag.trim_start_matches('/').trim_end_matches('/').trim();
-        let name = body
-            .split_whitespace()
-            .next()
-            .unwrap_or_default()
-            .to_lowercase();
-        let Some(allowed) = tags(name.as_str()) else {
-            continue;
-        };
-        if closing {
-            out.push_str(&format!("</{name}>"));
-            continue;
-        }
-        out.push('<');
-        out.push_str(&name);
-        let attributes = body[name.len()..].trim();
-        let mut remaining = attributes;
-        while let Some(eq) = remaining.find('=') {
-            let key = remaining[..eq].trim().to_lowercase();
-            let after = remaining[eq + 1..].trim_start();
-            let (value, tail) = match after.chars().next() {
-                Some(q @ ('"' | '\'')) => {
-                    let inner = &after[1..];
-                    let close = inner.find(q).unwrap_or(inner.len());
-                    (&inner[..close], inner.get(close + 1..).unwrap_or_default())
-                }
-                _ => {
-                    let close = after.find(char::is_whitespace).unwrap_or(after.len());
-                    (&after[..close], &after[close..])
-                }
-            };
-            if allowed.contains(&key.as_str()) {
-                out.push_str(&format!(" {key}=\"{}\"", value.replace('"', "&quot;")));
-            }
-            remaining = tail.trim_start();
-        }
-        out.push('>');
-    }
-    out.push_str(rest);
-    out
+    crate::kses::kses_data(text)
 }
 
 fn read_plugin(path: &Path, file: String) -> Option<PluginInfo> {
@@ -214,4 +161,22 @@ pub fn must_use(wp_root: &Path) -> Vec<PluginInfo> {
         .collect();
     out.sort_by_key(|p| p.name.to_lowercase());
     out
+}
+
+#[cfg(test)]
+mod kses_tests {
+    /// `wp_kses( $text, $allowed_tags )` of WordPress 7.1.5 with the tags of plugin descriptions.
+    #[test]
+    fn descriptions_are_cleaned_like_wordpress() {
+        let cases: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("plugin_kses_golden.json")).expect("valid JSON");
+        for case in cases {
+            let input = case["input"].as_str().expect("input");
+            assert_eq!(
+                super::kses_description(input),
+                case["expected"].as_str().expect("expected"),
+                "{input}"
+            );
+        }
+    }
 }

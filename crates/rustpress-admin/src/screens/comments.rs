@@ -918,7 +918,7 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
     let mut post_ids: Vec<u64> = comments.iter().map(|c| c.comment_post_id).collect();
     post_ids.sort_unstable();
     post_ids.dedup();
-    let _ = db.prime_posts(&post_ids).await;
+    db.prime_posts(&post_ids).await.or_log();
     let _ = db
         .prime_comments(
             &comments
@@ -927,7 +927,7 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
                 .collect::<Vec<_>>(),
         )
         .await;
-    let _ = db.prime_approved_comments(&post_ids).await;
+    db.prime_approved_comments(&post_ids).await.or_log();
     // Counts of the posts in the list.
     let mut post_counts: std::collections::HashMap<u64, (u64, u64)> =
         std::collections::HashMap::new();

@@ -6,7 +6,7 @@ use rustpress_core::options::php_to_json;
 use rustpress_db::{AttachmentQuery, Post};
 use serde_json::{Map, Value as Json, json};
 
-use super::ajax::{headers, json as send_json, text};
+use super::ajax::{json as send_json, text};
 use super::{AdminEnv, AdminRequest, AdminResponse, Ctx};
 use crate::content::{Content, PostData};
 use crate::media;
@@ -703,7 +703,6 @@ pub async fn handle(
             let Some(updated) = env.db.post(id).await.ok().flatten() else {
                 return send_json(200, &json!({"success": false}));
             };
-            let _ = headers("");
             success(attachment_js(&ctx, &updated).await.unwrap_or(Json::Null))
         }
         "upload-attachment" | "async-upload" => {

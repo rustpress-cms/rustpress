@@ -3,7 +3,6 @@
 
 use rustpress_core::formatting::esc_html;
 use rustpress_core::urls::{add_query_arg, remove_query_arg};
-use serde_json::{Value, json};
 
 use super::block_editor::{inline_json, preload_paths, shared_inline};
 use super::{AdminResponse, Ctx, die, redirect, render};
@@ -264,6 +263,5 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
         body_classes: vec!["block-editor-page".into(), "wp-embed-responsive".into()],
         ..Default::default()
     };
-    let _ = json!(Value::Null);
     render(ctx, &screen, &content, &assets).await
 }

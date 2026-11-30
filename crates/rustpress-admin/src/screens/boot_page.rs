@@ -83,7 +83,6 @@ async fn render_boot(
         help: Some(crate::chrome::Help::default()),
         ..Default::default()
     };
-    let _ = (json!(Value::Null), die);
     render(ctx, &screen, &content, &assets).await
 }
 
