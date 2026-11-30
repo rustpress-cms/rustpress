@@ -1,38 +1,21 @@
 //! Runs against the reference WordPress database (`dev/up.sh` + `dev/seed.sh`).
 //!
-//! `RUSTPRESS_TEST_DB` overrides the URL. Without a reachable database the
-//! tests print a note and pass, so `cargo test` works everywhere.
+//! `RUSTPRESS_TEST_DB` overrides the URL. The tests are ignored by plain `cargo test`; `dev/test.sh` runs them.
 
 use rustpress_db::{Db, Order, OrderBy, PostQuery};
 
-async fn db() -> Option<Db> {
+async fn db() -> Db {
     let url = std::env::var("RUSTPRESS_TEST_DB")
         .unwrap_or_else(|_| "mysql://wordpress:wordpress@127.0.0.1:3306/wordpress".into());
-    match Db::connect(&url, "wp_").await {
-        Ok(db) => Some(db),
-        Err(e) => {
-            eprintln!("no test database ({e}), skipping");
-            assert!(
-                std::env::var_os("RUSTPRESS_REQUIRE_REFERENCE").is_none(),
-                "RUSTPRESS_REQUIRE_REFERENCE is set, so this test must not skip itself"
-            );
-            None
-        }
-    }
-}
-
-macro_rules! db_or_skip {
-    () => {
-        match db().await {
-            Some(db) => db,
-            None => return,
-        }
-    };
+    Db::connect(&url, "wp_")
+        .await
+        .unwrap_or_else(|e| panic!("no test database ({e})"))
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn reads_options() {
-    let db = db_or_skip!();
+    let db = db().await;
     assert_eq!(
         db.option("template").await.unwrap().as_deref(),
         Some("twentytwentyfive")
@@ -48,8 +31,9 @@ async fn reads_options() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn lists_only_published_posts_by_default() {
-    let db = db_or_skip!();
+    let db = db().await;
     let query = PostQuery::default();
     // The seeds keep adding posts: at least the 12 test posts, hello-world, klassisch, geschuetzt, mehrseitig and gleich-a/b; the draft is hidden.
     assert!(db.count_posts(&query).await.unwrap() >= 30);
@@ -83,8 +67,9 @@ async fn lists_only_published_posts_by_default() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn finds_posts_by_name_and_id() {
-    let db = db_or_skip!();
+    let db = db().await;
     let query = PostQuery {
         name: Some("testbeitrag-1".into()),
         ..PostQuery::default()
@@ -118,8 +103,9 @@ async fn finds_posts_by_name_and_id() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn pages_and_hierarchy() {
-    let db = db_or_skip!();
+    let db = db().await;
     let about = db
         .posts(&PostQuery {
             post_types: vec!["page".into()],
@@ -143,8 +129,9 @@ async fn pages_and_hierarchy() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn filters_by_term_search_and_date() {
-    let db = db_or_skip!();
+    let db = db().await;
     let rust = db
         .term_by_slug("category", "rust")
         .await
@@ -204,8 +191,9 @@ async fn filters_by_term_search_and_date() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn terms_meta_comments_users() {
-    let db = db_or_skip!();
+    let db = db().await;
     let post = db
         .posts(&PostQuery {
             name: Some("testbeitrag-1".into()),
@@ -247,8 +235,9 @@ async fn terms_meta_comments_users() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn connection_is_read_only() {
-    let db = db_or_skip!();
+    let db = db().await;
     let err = sqlx::query(
         "UPDATE wp_options SET option_value = option_value WHERE option_name = 'siteurl'",
     )

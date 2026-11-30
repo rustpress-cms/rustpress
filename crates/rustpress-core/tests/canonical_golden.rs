@@ -1,7 +1,7 @@
 //! Compares canonical redirects with what the real WordPress decides
 //! (`redirect_canonical()` and `wp_old_slug_redirect()`), recorded by
 //! `dev/canonical_oracle.ps1` into `tests/fixtures/canonical_expected.tsv`.
-//! Needs only the database; skips without it.
+//! Needs only the database. Ignored by plain `cargo test`; `dev/test.sh` runs it.
 
 use rustpress_core::Site;
 use rustpress_db::Db;
@@ -11,16 +11,12 @@ const DEFAULT_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../wordpress
 const EXPECTED: &str = include_str!("fixtures/canonical_expected.tsv");
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn canonical_redirects_match_wordpress() {
     let url = std::env::var("RUSTPRESS_TEST_DB")
         .unwrap_or_else(|_| "mysql://wordpress:wordpress@127.0.0.1:3306/wordpress".into());
     let Ok(db) = Db::connect(&url, "wp_").await else {
-        eprintln!("reference DB not available, skipping");
-        assert!(
-            std::env::var_os("RUSTPRESS_REQUIRE_REFERENCE").is_none(),
-            "RUSTPRESS_REQUIRE_REFERENCE is set, so this test must not skip itself"
-        );
-        return;
+        panic!("reference DB not available");
     };
     let site = Site::load_at(
         db,

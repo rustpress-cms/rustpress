@@ -170,10 +170,10 @@ The tests compare RustPress with a real WordPress. A reference stack (MariaDB on
 ```sh
 dev/up.sh       # start containers
 dev/seed.sh     # create test content
-cargo test --workspace
+dev/test.sh     # cargo test --workspace, including the tests that need the stack
 ```
 
-Without the stack the golden tests skip themselves. CI starts and seeds the stack in its job `golden` and runs them all, followed by a compat run.
+A plain `cargo test --workspace` runs everything that needs no stack and lists the golden tests that do as ignored; `dev/test.sh` (on Linux) or `cargo test --workspace -- --include-ignored` runs them. CI starts and seeds the stack in its job `golden` and runs them all, followed by a compat run.
 
 ```sh
 cargo run -p rustpress-compat -- --report compat/reports/twentytwentyfive.md

@@ -6,7 +6,7 @@
 //! The test signs in on the reference (RustPress shares its database and salts, so the same cookies and nonces are
 //! valid on both sides), creates its users and posts through the REST API of the reference and removes them again at
 //! the end, also when a comparison failed. Writes are chosen so that sending them twice gives the same answer.
-//! Skips when the stack is not running. `RUSTPRESS_ONLY=<text>` limits the run to the cases whose line contains it.
+//! Ignored by plain `cargo test`; `dev/test.sh` runs it. `RUSTPRESS_ONLY=<text>` limits the run to the cases whose line contains it.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -732,16 +732,11 @@ const CASES: &[Case] = &[
     post("/wp-admin/admin-ajax.php", "action=toggle-auto-updates"),
 ];
 
-async fn app() -> Option<std::sync::Arc<App>> {
+async fn app() -> std::sync::Arc<App> {
     let root =
         PathBuf::from(std::env::var("RUSTPRESS_WP_ROOT").unwrap_or_else(|_| DEFAULT_ROOT.into()));
     if !root.join("wp-includes").is_dir() || reference("GET", "/", "", &[], b"").is_err() {
-        eprintln!("reference stack not available, skipping");
-        assert!(
-            std::env::var_os("RUSTPRESS_REQUIRE_REFERENCE").is_none(),
-            "RUSTPRESS_REQUIRE_REFERENCE is set, so this test must not skip itself"
-        );
-        return None;
+        panic!("reference stack not available");
     }
     let config = Config {
         database_url: std::env::var("RUSTPRESS_TEST_DB")
@@ -752,7 +747,9 @@ async fn app() -> Option<std::sync::Arc<App>> {
         branding: false,
         ..Config::default()
     };
-    App::new(config).await.ok()
+    App::new(config)
+        .await
+        .expect("RustPress starts on the reference")
 }
 
 /// The matrix itself; returns the differences and the IDs of the posts and pages the cases created.
@@ -869,6 +866,7 @@ async fn compare(
 }
 
 #[test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 fn every_role_gets_the_answer_of_wordpress() {
     // The screens of the editor recurse deeply; the stack of a test thread is too small for them.
     let run = || {
@@ -887,7 +885,7 @@ fn every_role_gets_the_answer_of_wordpress() {
 }
 
 async fn matrix() {
-    let Some(_) = app().await else { return };
+    app().await;
     let admin = Session::sign_in(
         "administrator",
         "admin",
@@ -908,7 +906,7 @@ async fn matrix() {
         &std::env::var("RUSTPRESS_TEST_ADMIN_PASSWORD").unwrap_or_else(|_| "admin".into()),
     ));
     // RustPress reads the users and posts of the fixture when it starts.
-    let app = app().await.expect("the reference was there a moment ago");
+    let app = app().await;
     let (differences, compared, created) = compare(&app, &sessions, &fixture).await;
 
     for (path, id) in created {

@@ -1757,3 +1757,19 @@ did not.
   settings; the block editor's page is about 1 MB); that is the lever if larger sites show a difference.
 - `dev/admin-bench.sh BASE USER PASSWORD` signs in and times these addresses; run it against the reference and
   RustPress on the same database.
+
+## An honest `cargo test` (2026-11-30)
+
+Until now, the 37 tests that compare with the reference (the database, the WordPress files, the running WordPress,
+`php` or the German language pack) printed a note and passed when it was missing, so a plain `cargo test` reported
+them as passed although they had checked nothing; only `RUSTPRESS_REQUIRE_REFERENCE=1` made them fail.
+
+- They are now `#[ignore = "needs the reference stack (dev/test.sh runs it)"]` (or the WordPress files, `php`, the
+  language pack), so `cargo test --workspace` lists them as ignored. When they run, a missing reference fails them
+  with the reason; the skip paths and `RUSTPRESS_REQUIRE_REFERENCE` are gone.
+- `dev/test.sh` passes `--include-ignored` (after the caller's own `--` arguments, if any), and CI's job `golden` runs
+  it as before. On Windows, `cargo test --workspace -- --include-ignored` does the same.
+- The authentication oracle (`crates/rustpress-auth/tests/oracle.rs`) keeps its note: its fixture holds the cookies
+  and nonces of the installation it was recorded on, so on any other installation, CI's included, it returns early.
+- Still open: recorded goldens for the layers that need no database, so that a plain `cargo test` checks more of the
+  rendering than the unit tests do.

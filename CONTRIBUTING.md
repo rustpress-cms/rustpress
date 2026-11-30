@@ -18,8 +18,8 @@ WordPress, not when the output merely looks right.
   cargo clippy --workspace --all-targets
   ```
 
-  Without the reference stack (`dev/up.sh`), the tests that need it skip themselves; run them locally when you
-  change behaviour.
+  The tests that need the reference stack (`dev/up.sh`, `dev/seed.sh`) are ignored by a plain `cargo test`;
+  `dev/test.sh` runs them too. Run it locally when you change behaviour.
 - **Security issues** go through [GitHub security advisories](https://github.com/rustpress-cms/rustpress/security/advisories/new);
   see [SECURITY.md](SECURITY.md).
 

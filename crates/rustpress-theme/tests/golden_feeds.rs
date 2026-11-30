@@ -1,5 +1,5 @@
 //! Compares feeds byte for byte with the real WordPress (`dev/up.sh`):
-//! body, `Content-Type`, `Last-Modified` and `ETag`. Skips without the stack.
+//! body, `Content-Type`, `Last-Modified` and `ETag`. Ignored by plain `cargo test`.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -93,6 +93,7 @@ fn first_difference(ours: &str, theirs: &str) -> String {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn feeds_match_wordpress() {
     let root =
         PathBuf::from(std::env::var("RUSTPRESS_WP_ROOT").unwrap_or_else(|_| DEFAULT_ROOT.into()));
@@ -102,20 +103,10 @@ async fn feeds_match_wordpress() {
         Db::connect(&url, "wp_").await,
         root.join("wp-includes").is_dir(),
     ) else {
-        eprintln!("reference stack not available, skipping");
-        assert!(
-            std::env::var_os("RUSTPRESS_REQUIRE_REFERENCE").is_none(),
-            "RUSTPRESS_REQUIRE_REFERENCE is set, so this test must not skip itself"
-        );
-        return;
+        panic!("reference stack not available");
     };
     if fetch("/").is_err() {
-        eprintln!("WordPress not reachable, skipping");
-        assert!(
-            std::env::var_os("RUSTPRESS_REQUIRE_REFERENCE").is_none(),
-            "RUSTPRESS_REQUIRE_REFERENCE is set, so this test must not skip itself"
-        );
-        return;
+        panic!("WordPress not reachable");
     }
     let site = Site::load_at(db, &root).await.unwrap();
     let theme = Theme::load(&site, &root).await.unwrap();

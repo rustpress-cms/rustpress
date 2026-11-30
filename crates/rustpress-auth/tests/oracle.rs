@@ -77,6 +77,7 @@ fn scheme(name: &str) -> Scheme {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference installation its fixture was recorded on (dev/test.sh)"]
 async fn cookies_and_nonces_equal_those_of_wordpress() {
     let Some((db, auth)) = live().await else {
         return;
@@ -245,6 +246,7 @@ async fn check_user(
 }
 
 #[tokio::test]
+#[ignore = "needs the reference installation its fixture was recorded on (dev/test.sh)"]
 async fn roles_give_the_capabilities_of_wordpress() {
     let Some((db, _)) = live().await else { return };
     let roles = Roles::from_option(
@@ -277,6 +279,7 @@ async fn roles_give_the_capabilities_of_wordpress() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference installation its fixture was recorded on (dev/test.sh)"]
 async fn a_new_session_is_valid_and_can_be_ended() {
     let Some((db, auth)) = live().await else {
         return;

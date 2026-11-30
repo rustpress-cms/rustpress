@@ -1,7 +1,7 @@
 //! Round-trips output of the real `serialize()` through this crate.
 //!
-//! Needs a `php` binary on PATH (or `PHP_BIN`); without one the test prints a
-//! note and passes, so the suite stays runnable on machines without PHP.
+//! Needs a `php` binary on PATH (or `PHP_BIN`); ignored by plain `cargo test`
+//! (`cargo test -- --include-ignored` and `dev/test.sh` run it).
 
 use std::process::Command;
 
@@ -68,14 +68,10 @@ fn php_serialize(bin: &str, expr: &str) -> Vec<u8> {
 }
 
 #[test]
+#[ignore = "needs php (dev/test.sh runs it)"]
 fn php_output_round_trips_byte_exact() {
     let Some(bin) = php() else {
-        eprintln!("php not found, skipping compatibility test");
-        assert!(
-            std::env::var_os("RUSTPRESS_REQUIRE_REFERENCE").is_none(),
-            "RUSTPRESS_REQUIRE_REFERENCE is set, so this test must not skip itself"
-        );
-        return;
+        panic!("php not found");
     };
     for expr in CASES {
         let expected = php_serialize(&bin, expr);

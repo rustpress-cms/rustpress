@@ -42,9 +42,10 @@ cargo clippy --workspace --all-targets -- -D warnings   # CI fails on warnings
 cargo fmt --all                                         # CI fails on unformatted code
 ```
 
-CI runs the same commands with `--locked`. Without the reference stack, the tests that need it print a note and skip
-themselves; with `RUSTPRESS_REQUIRE_REFERENCE=1` they fail instead. The CI job `golden` starts the reference on the
-runner's Docker (`dev/ci/podman` stands in for Podman), seeds it, runs the whole suite with that variable set and then
+CI runs the same commands with `--locked`. The tests that need the reference stack are `#[ignore = "needs the
+reference stack ..."]`, so a plain `cargo test` reports them as ignored; `dev/test.sh` runs them with
+`--include-ignored`, and then a missing stack fails them. Mark a new test of that kind the same way. The CI job `golden`
+starts the reference on the runner's Docker (`dev/ci/podman` stands in for Podman), seeds it, runs `dev/test.sh` and then
 `rustpress-compat` (the report is in the job summary and its artifact). Run them locally as well when you change
 behaviour, since the plugin goldens need plugins the CI reference does not have.
 

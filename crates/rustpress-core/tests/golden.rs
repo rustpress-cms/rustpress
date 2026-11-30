@@ -2,7 +2,7 @@
 //!
 //! For each URL the reference page is fetched and its `<body class>`, HTTP
 //! status and post titles are compared with what [`Site::query`] computes.
-//! Without a reachable database or WordPress the test passes with a note.
+//! Ignored by plain `cargo test`; `dev/test.sh` runs it.
 
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
@@ -175,14 +175,10 @@ async fn site() -> Option<Site> {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn main_query_matches_wordpress() {
     let Some(site) = site().await else {
-        eprintln!("reference WordPress/database not reachable, skipping");
-        assert!(
-            std::env::var_os("RUSTPRESS_REQUIRE_REFERENCE").is_none(),
-            "RUSTPRESS_REQUIRE_REFERENCE is set, so this test must not skip itself"
-        );
-        return;
+        panic!("reference WordPress/database not reachable");
     };
     let id_of = |name: &str| {
         let name = name.to_owned();
