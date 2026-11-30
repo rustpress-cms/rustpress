@@ -816,3 +816,230 @@ mod tests {
         );
     }
 }
+
+/// The parts of an address that PHP's `parse_url()` returns.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ParsedUrl {
+    pub scheme: Option<String>,
+    pub host: Option<String>,
+    pub port: Option<u16>,
+    pub user: Option<String>,
+    pub pass: Option<String>,
+    pub path: Option<String>,
+    pub query: Option<String>,
+    pub fragment: Option<String>,
+}
+
+/// PHP's `php_replace_controlchars_ex()`: control characters become `_`.
+fn replace_controlchars(bytes: &[u8]) -> String {
+    let replaced: Vec<u8> = bytes
+        .iter()
+        .map(|&b| if b < 0x20 || b == 0x7f { b'_' } else { b })
+        .collect();
+    String::from_utf8_lossy(&replaced).into_owned()
+}
+
+/// The port as `php_url_parse_ex2()` reads it: `strtol()` (leading white space, a sign, then digits; at least one
+/// digit) and a value from 0 to 65535.
+fn url_port(digits: &[u8]) -> Option<u16> {
+    let mut i = digits
+        .iter()
+        .take_while(|c| matches!(c, b' ' | b'\t' | b'\n' | b'\x0b' | b'\x0c' | b'\r'))
+        .count();
+    let negative = digits.get(i) == Some(&b'-');
+    if matches!(digits.get(i), Some(b'-' | b'+')) {
+        i += 1;
+    }
+    let count = digits[i..]
+        .iter()
+        .take_while(|c| c.is_ascii_digit())
+        .count();
+    if count == 0 {
+        return None;
+    }
+    let value: u64 = digits[i..i + count].iter().fold(0u64, |v, d| {
+        v.saturating_mul(10).saturating_add(u64::from(d - b'0'))
+    });
+    if negative && value != 0 {
+        return None;
+    }
+    u16::try_from(value).ok()
+}
+
+/// PHP's `parse_url( $url )` (`php_url_parse_ex2()` of PHP 8), byte for byte; `None` where PHP returns `false`.
+pub fn parse_url(url: &str) -> Option<ParsedUrl> {
+    let b = url.as_bytes();
+    let ue = b.len();
+    let mut ret = ParsedUrl::default();
+    let mut s = 0usize;
+    let find =
+        |from: usize, to: usize, c: u8| b[from..to].iter().position(|&x| x == c).map(|i| from + i);
+    let rfind =
+        |from: usize, to: usize, c: u8| b[from..to].iter().rposition(|&x| x == c).map(|i| from + i);
+    let relative_scheme = |s: usize| s + 1 < ue && b[s] == b'/' && b[s + 1] == b'/';
+
+    enum Next {
+        Host,
+        Path,
+    }
+    // `parse_port:`, shared by two branches: a port right after the first colon (`a.com:80`).
+    let parse_port = |e: usize, s: &mut usize, ret: &mut ParsedUrl| -> Option<Next> {
+        let p = e + 1;
+        let mut pp = p;
+        while pp < ue && pp - p < 6 && b[pp].is_ascii_digit() {
+            pp += 1;
+        }
+        if pp - p > 0 && pp - p < 6 && (pp == ue || b[pp] == b'/') {
+            ret.port = Some(url_port(&b[p..pp])?);
+            if relative_scheme(*s) {
+                *s += 2;
+            }
+            Some(Next::Host)
+        } else if p == pp && pp == ue {
+            None
+        } else if relative_scheme(*s) {
+            *s += 2;
+            Some(Next::Host)
+        } else {
+            Some(Next::Path)
+        }
+    };
+
+    let colon = find(0, ue, b':');
+    let next = match colon {
+        Some(e) if e != s => {
+            let valid_scheme = b[s..e]
+                .iter()
+                .all(|&c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'.' | b'-'));
+            if !valid_scheme {
+                // `e < binary_strchr( s, length, '?' )`, which is the end without a `?`.
+                let question = find(0, ue, b'?').unwrap_or(ue);
+                if e + 1 < ue && e < question {
+                    parse_port(e, &mut s, &mut ret)?
+                } else if relative_scheme(s) {
+                    s += 2;
+                    Next::Host
+                } else {
+                    Next::Path
+                }
+            } else if e + 1 == ue {
+                ret.scheme = Some(replace_controlchars(&b[s..e]));
+                return Some(ret);
+            } else if b[e + 1] != b'/' {
+                let mut p = e + 1;
+                while p < ue && b[p].is_ascii_digit() {
+                    p += 1;
+                }
+                if (p == ue || b[p] == b'/') && p - e < 7 {
+                    parse_port(e, &mut s, &mut ret)?
+                } else {
+                    ret.scheme = Some(replace_controlchars(&b[s..e]));
+                    s = e + 1;
+                    Next::Path
+                }
+            } else {
+                let scheme = replace_controlchars(&b[s..e]);
+                let is_file = scheme.eq_ignore_ascii_case("file");
+                ret.scheme = Some(scheme);
+                if e + 2 < ue && b[e + 2] == b'/' {
+                    s = e + 3;
+                    if is_file && e + 3 < ue && b[e + 3] == b'/' {
+                        // `file:///c:/dir/file.txt`
+                        if e + 5 < ue && b[e + 5] == b':' {
+                            s = e + 4;
+                        }
+                        Next::Path
+                    } else {
+                        Next::Host
+                    }
+                } else {
+                    s = e + 1;
+                    Next::Path
+                }
+            }
+        }
+        Some(e) => parse_port(e, &mut s, &mut ret)?,
+        None if relative_scheme(s) => {
+            s += 2;
+            Next::Host
+        }
+        None => Next::Path,
+    };
+
+    if let Next::Host = next {
+        let e = b[s..]
+            .iter()
+            .position(|c| matches!(c, b'/' | b'?' | b'#'))
+            .map_or(ue, |i| s + i);
+        // User and password.
+        if let Some(at) = rfind(s, e, b'@') {
+            match find(s, at, b':') {
+                Some(colon) => {
+                    ret.user = Some(replace_controlchars(&b[s..colon]));
+                    ret.pass = Some(replace_controlchars(&b[colon + 1..at]));
+                }
+                None => ret.user = Some(replace_controlchars(&b[s..at])),
+            }
+            s = at + 1;
+        }
+        // The port, unless the host is an IPv6 address in brackets.
+        let colon = if s < ue && b[s] == b'[' && e > 0 && b[e - 1] == b']' {
+            None
+        } else {
+            rfind(s, e.max(s), b':')
+        };
+        let host_end = match colon {
+            Some(p) => {
+                if ret.port.is_none() {
+                    let digits = &b[p + 1..e];
+                    if digits.len() > 5 {
+                        return None;
+                    } else if !digits.is_empty() {
+                        ret.port = Some(url_port(digits)?);
+                    }
+                }
+                p
+            }
+            None => e,
+        };
+        if host_end <= s {
+            return None;
+        }
+        ret.host = Some(replace_controlchars(&b[s..host_end]));
+        if e == ue {
+            return Some(ret);
+        }
+        s = e;
+    }
+
+    // `just_path:`
+    let mut e = ue;
+    if let Some(p) = find(s, e, b'#') {
+        ret.fragment = Some(replace_controlchars(&b[p + 1..e]));
+        e = p;
+    }
+    if let Some(p) = find(s, e, b'?') {
+        ret.query = Some(replace_controlchars(&b[p + 1..e]));
+        e = p;
+    }
+    if s < e || s == ue {
+        ret.path = Some(replace_controlchars(&b[s..e]));
+    }
+    Some(ret)
+}
+
+/// `wp_parse_url( $url )`: `parse_url()` that also takes `//host/path` and `/path`.
+pub fn wp_parse_url(url: &str) -> Option<ParsedUrl> {
+    if url.starts_with("//") {
+        let mut parts = parse_url(&format!("placeholder:{url}"))?;
+        parts.scheme = None;
+        Some(parts)
+    } else if url.starts_with('/') {
+        let mut parts = parse_url(&format!("placeholder://placeholder{url}"))?;
+        parts.scheme = None;
+        parts.host = None;
+        Some(parts)
+    } else {
+        parse_url(url)
+    }
+}

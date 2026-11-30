@@ -272,6 +272,53 @@ fn is_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0c)
 }
 
+/// `json_decode( $json, true )` as far as numbers go: a literal integer is an `int` when it fits 64 bits and a `float`
+/// otherwise, and `-0` is the integer 0 (serde reads it as the float -0.0).
+fn php_json_decode(json: &str) -> serde_json::Result<Value> {
+    fn fix(value: &mut Value) {
+        match value {
+            Value::Number(n) if n.is_u64() && n.as_i64().is_none() => {
+                if let Some(f) = n.as_f64().and_then(serde_json::Number::from_f64) {
+                    *n = f;
+                }
+            }
+            Value::Array(list) => list.iter_mut().for_each(fix),
+            Value::Object(map) => map.values_mut().for_each(fix),
+            _ => {}
+        }
+    }
+    // A literal `-0` (no fraction or exponent) outside strings becomes `0`.
+    let bytes = json.as_bytes();
+    let mut text = String::with_capacity(json.len());
+    let (mut in_string, mut escaped, mut i) = (false, false, 0);
+    while i < bytes.len() {
+        let c = bytes[i];
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if c == b'\\' {
+                escaped = true;
+            } else if c == b'"' {
+                in_string = false;
+            }
+        } else if c == b'"' {
+            in_string = true;
+        } else if c == b'-'
+            && bytes.get(i + 1) == Some(&b'0')
+            && !matches!(bytes.get(i + 2), Some(b'0'..=b'9' | b'.' | b'e' | b'E'))
+        {
+            i += 1;
+            continue;
+        }
+        let end = i + json[i..].chars().next().map_or(1, char::len_utf8);
+        text.push_str(&json[i..end]);
+        i = end;
+    }
+    let mut value: Value = serde_json::from_str(&text)?;
+    fix(&mut value);
+    Ok(value)
+}
+
 fn skip_spaces(bytes: &[u8], mut i: usize) -> usize {
     while i < bytes.len() && is_space(bytes[i]) {
         i += 1;
@@ -344,7 +391,7 @@ fn parse_delimiter(doc: &str, start: usize) -> Option<Token> {
             j += 1;
         }
         let end = end?;
-        if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&doc[i..=end]) {
+        if let Ok(Value::Object(map)) = php_json_decode(&doc[i..=end]) {
             attrs = map;
         }
         i = skip_spaces(bytes, end + 1);

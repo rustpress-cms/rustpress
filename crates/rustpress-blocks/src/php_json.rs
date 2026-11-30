@@ -140,17 +140,30 @@ fn write_pretty(out: &mut String, value: &Value, flags: Flags, depth: usize) {
     }
 }
 
+/// A number as `json_encode()` prints it (`serialize_precision` -1, without `JSON_PRESERVE_ZERO_FRACTION`): the
+/// shortest form that reads back, `1` for `1.0`, `-0`, and `1.0e+25` outside 1e-4 <= |x| < 1e17.
 fn number(n: &serde_json::Number) -> String {
-    if let Some(f) = n.as_f64().filter(|_| n.is_f64()) {
-        // PHP prints floats with the shortest round-trip form, integral ones as `1.0`.
-        let s = format!("{f}");
-        return if s.contains('.') || s.contains('e') || s.contains("inf") || s.contains("NaN") {
-            s
-        } else {
-            format!("{s}.0")
-        };
+    let Some(f) = n.as_f64().filter(|_| n.is_f64()) else {
+        return n.to_string();
+    };
+    if f == 0.0 {
+        return if f.is_sign_negative() { "-0" } else { "0" }.into();
     }
-    n.to_string()
+    // `{:e}` gives the shortest digits; PHP (`smart_str_append_double()`, precision 17) writes them with an
+    // exponent from 1e17 on, or below 1e-4.
+    let sci = format!("{f:e}");
+    let (mantissa, exp) = sci.split_once('e').expect("exponent form");
+    let exp: i32 = exp.parse().expect("integer exponent");
+    if (-4..17).contains(&exp) {
+        return format!("{f}");
+    }
+    let mantissa = if mantissa.contains('.') {
+        mantissa.to_owned()
+    } else {
+        format!("{mantissa}.0")
+    };
+    let sign = if exp < 0 { '-' } else { '+' };
+    format!("{mantissa}e{sign}{}", exp.abs())
 }
 
 fn write_string(out: &mut String, s: &str, flags: Flags) {
@@ -205,7 +218,13 @@ mod tests {
         let expected = format!("\"{bs}u00e4{bs}u00f6{bs}u20ac{bs}ud83d{bs}ude00\"");
         assert_eq!(encode(&json!("äö€😀")), expected);
         assert_eq!(encode(&json!({})), "[]");
-        assert_eq!(encode(&json!(1.0)), "1.0");
+        assert_eq!(encode(&json!(1.0)), "1");
+        assert_eq!(encode(&json!(1e17)), "1.0e+17");
+        assert_eq!(encode(&json!(1.5e-7)), "1.5e-7");
+        assert_eq!(encode(&json!(0.0001)), "0.0001");
+        assert_eq!(encode(&json!(1e-5)), "1.0e-5");
+        assert_eq!(encode(&json!(-0.0)), "-0");
+        assert_eq!(encode(&json!(1e16)), "10000000000000000");
         assert_eq!(encode(&json!("line\nbreak\t")), r#""line\nbreak\t""#);
     }
 

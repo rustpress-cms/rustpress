@@ -1771,5 +1771,32 @@ them as passed although they had checked nothing; only `RUSTPRESS_REQUIRE_REFERE
   it as before. On Windows, `cargo test --workspace -- --include-ignored` does the same.
 - The authentication oracle (`crates/rustpress-auth/tests/oracle.rs`) keeps its note: its fixture holds the cookies
   and nonces of the installation it was recorded on, so on any other installation, CI's included, it returns early.
-- Still open: recorded goldens for the layers that need no database, so that a plain `cargo test` checks more of the
-  rendering than the unit tests do.
+- Recorded goldens for the layers that need no database, so that a plain `cargo test` compares them with WordPress:
+  - `dev/formatting-golden.php` asks WordPress for `wptexturize()`, `wpautop()`, `convert_chars()`,
+    `capital_P_dangit()`, `shortcode_unautop()`, `wp_strip_all_tags()`, `strip_tags()`, `esc_html()`, `esc_attr()`,
+    `esc_url()`, `esc_url_raw()`, `esc_js()`, `ent2ncr()`, `sanitize_html_class()`, `sanitize_title()` (with and
+    without `remove_accents()`), `remove_accents()` and `wp_trim_words()` of 125 inputs, `wptexturize()` and `wpautop()`
+    of the 109 patterns of Twenty Twenty-Five, `wp_text_diff()` of 80 random line edits (it replaces
+    `dev/text-diff-check.py` and the test that read its output from `$TEMP`) and `parse_url()`/`wp_parse_url()` of 48
+    addresses; `crates/rustpress-core/tests/formatting_golden.rs` compares them (2,250 answers).
+  - `dev/blocks-golden.php` records `parse_blocks()` and `serialize_blocks()` of 185 documents (hand-made cases, the
+    templates and parts of the default themes, the patterns) and `wp_style_engine_get_styles()` of 257 style objects
+    (hand-made, and every `style` attribute of those documents); `crates/rustpress-blocks/tests/blocks_golden.rs`.
+  - Both scripts run in the reference with `dev/php.sh` and write the JSON to stdout.
+- What they found, now equal:
+  - `esc_html()`, `esc_attr()` and `esc_js()` did not run `wp_kses_normalize_entities()`: `&#38;` stays `&#038;`,
+    `&#X41;` becomes `&#x41;`, unknown names and invalid numbers are escaped (`&amp;unknown;`, `&amp;#0;`), and
+    `&apos;`, which PHP's `htmlspecialchars()` does not know in HTML 4.01, becomes `&amp;apos;`.
+  - `esc_url()` was an approximation. It is now a port: `%0d`/`%0a` are removed (`_deep_replace()`), entities are
+    normalized, brackets after the host become `%5B`/`%5D` (with a new port of PHP's `parse_url()` and
+    `wp_parse_url()` in `rustpress-core/src/urls.rs`), and the address goes through `wp_kses_bad_protocol()`, so
+    `HTTPS://` becomes `https://` and an address whose scheme is not allowed (`a href=http:...`) is empty.
+  - `strip_tags()` is now PHP's state machine: a `<` followed by anything but white space opens a tag (`1<2 and 3 >4`
+    becomes `14`), nested `<` count, `<?`, `<!--` and `<!DOCTYPE` are handled, NUL bytes go. `wp_strip_all_tags()`,
+    `sanitize_title()` and `wp_trim_words()` follow it.
+  - `ent2ncr()` also turns `|` into `&#124;`, as its table does.
+  - The style engine filtered its CSS with a short list of checks instead of `safecss_filter_attr()`: a
+    `box-shadow` with `rgba()` is now left out of the CSS (the declaration stays), and of
+    `red;background:url(javascript:...)` the `color:red` stays, as in WordPress.
+  - Block attributes: `json_encode()` writes floats without `.0` (`1000`, `1.0e+25`, `-0`), and the parser reads
+    numbers like `json_decode()` (a literal `-0` is the integer 0, integers beyond 64 bits are floats).

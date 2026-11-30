@@ -421,16 +421,26 @@ pub fn get_styles(block_styles: &Value, convert_vars_to_classnames: bool) -> Sty
     }
 }
 
-/// `prop:value;prop:value;` with the declaration filter applied.
+/// `WP_Style_Engine_CSS_Declarations::get_declarations_string()`: `prop:value;prop:value;`, each declaration through
+/// `filter_declaration()` (`wp_strip_all_tags( $value, true )`, then `safecss_filter_attr()`).
 pub fn compile_declarations(declarations: &[(String, String)]) -> String {
+    static BREAKS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let breaks = BREAKS.get_or_init(|| regex::Regex::new(r"[\r\n\t ]+").expect("valid regex"));
     let mut out = String::new();
     for (property, value) in declarations {
         let property = sanitize_key(property);
-        let value = value.trim();
+        let value = rustpress_core::formatting::php_trim(value);
         if property.is_empty() || value.is_empty() {
             continue;
         }
-        if let Some(clean) = safecss_filter_declaration(&property, &strip_tags(value)) {
+        let stripped = rustpress_core::formatting::wp_strip_all_tags(value);
+        let value =
+            rustpress_core::formatting::php_trim(&breaks.replace_all(&stripped, " ")).to_owned();
+        if value.is_empty() {
+            continue;
+        }
+        let clean = rustpress_core::safe_css::safecss_filter_attr(&format!("{property}:{value}"));
+        if !clean.is_empty() {
             out.push_str(&clean);
             out.push(';');
         }
@@ -490,20 +500,6 @@ fn has_top_level_semicolon(value: &str) -> bool {
         }
     }
     false
-}
-
-fn strip_tags(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    let mut in_tag = false;
-    for c in value.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' if in_tag => in_tag = false,
-            c if !in_tag => out.push(c),
-            _ => {}
-        }
-    }
-    out
 }
 
 /// `sanitize_key`: lowercase `[a-z0-9_-]`.
@@ -814,7 +810,8 @@ mod tests {
             &json!({"color": {"text": "red;background:url(javascript:alert(1))"}}),
             false,
         );
-        assert_eq!(s.css, "");
+        // WordPress keeps `color:red` and drops the declaration with the script URL.
+        assert_eq!(s.css, "color:red;");
     }
 
     #[test]

@@ -5,7 +5,12 @@ All notable changes to RustPress. Each release names the WordPress release it fo
 ## Unreleased
 
 - **Tests:** the tests that need the reference WordPress are marked as ignored, so a plain `cargo test` no longer
-  reports them as passed; `dev/test.sh` (or `cargo test --workspace -- --include-ignored`) runs them.
+  reports them as passed; `dev/test.sh` (or `cargo test --workspace -- --include-ignored`) runs them. New recorded
+  goldens compare the formatting functions, the block parser and the style engine with WordPress without a database.
+- **Escaping as in WordPress:** `esc_url()` is a full port (unknown schemes, brackets, `%0d`/`%0a`, upper-case
+  schemes), `esc_html()`/`esc_attr()`/`esc_js()` normalize entities, `strip_tags()` follows PHP's rules, and the CSS
+  of the style engine goes through `safecss_filter_attr()`. Numbers in block attributes are written as
+  `json_encode()` writes them.
 
 ## 0.5.0 (2026-11-29)
 
