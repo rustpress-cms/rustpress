@@ -25,7 +25,7 @@ RustPress reads the existing MySQL/MariaDB database (the usual `wp_*` schema, no
 
 ## Will it run my site?
 
-Run `rustpress check` with the site's configuration (the same `RUSTPRESS_*` variables or TOML file as the server). It reads the WordPress files, the active theme and plugins and says which of them run, without changing anything:
+Run `rustpress check` with the site's configuration (the same `RUSTPRESS_*` variables or TOML file as the server). It reads the WordPress files, the active theme and plugins and says which of them run. Then it scans the content for shortcodes and blocks that an active plugin or the theme registers and RustPress does not render, and for embeds without a stored answer from their provider. It changes nothing:
 
 ```text
 $ RUSTPRESS_DATABASE_URL=mysql://user:pass@localhost/wordpress RUSTPRESS_WP_ROOT=/var/www/html rustpress check
@@ -34,6 +34,8 @@ $ RUSTPRESS_DATABASE_URL=mysql://user:pass@localhost/wordpress RUSTPRESS_WP_ROOT
 [ok  ] Theme twentytwentyfive: block theme, runs as it is
 [ok  ] Plugin wordpress-seo/wp-seo.php 28.8: native module
 [no  ] Plugin elementor/elementor.php 3.30.0: PHP plugin without a native module; RustPress ignores it
+[note] Embeds: 2 embed(s) in 2 post(s) have no stored answer from their provider; RustPress shows the address as a link where WordPress would ask the provider (view these posts once in WordPress to fill the cache)
+[ok  ] Content: 214 post(s), template(s) and pattern(s) scanned
 
 Not yet: 1 part(s) of this site do not run in RustPress. Tell us which ones you need:
 https://github.com/rustpress-cms/rustpress/issues/new?template=port-request.yml

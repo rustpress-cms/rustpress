@@ -112,8 +112,8 @@ is done; see HISTORY.md.
    meta and `oembed_cache` posts WordPress stored, without asking a provider).
 3. ~~A compat run with the Theme Unit Test data~~ (done: `compat/reports/theme-unit-test.md`; what it found is fixed
    except the differences listed under Website).
-4. `rustpress check` scans the content: blocks and shortcodes without an owner, embeds without a cache, Multisite,
-   Polylang.
+4. ~~`rustpress check` scans the content~~ (done: shortcodes and blocks an active plugin or the theme registers in
+   PHP and no module renders, embeds without a stored answer, Multisite by its tables, multilingual plugins).
 5. Small visible differences: the `wp_page_menu()` fallback, the delete form of `users.php`, the double space in
    remote patterns.
 6. Cleanup: `let _ =` that hide errors, duplicate helpers, the second kses in `core/plugins.rs`.

@@ -15,7 +15,7 @@ Serves the WordPress site of the configuration without PHP. Without a command it
 (or answers one request when a web server runs it as CGI).
 
 Commands:
-  check          Tell whether RustPress can serve the site: theme, plugins, WordPress files
+  check          Tell whether RustPress can serve the site: theme, plugins, WordPress files, content
   -h, --help     Print this help
   -V, --version  Print the version and the WordPress release RustPress follows
 
