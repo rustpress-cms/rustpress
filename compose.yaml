@@ -47,7 +47,7 @@ services:
   # The released image; `docker compose build` builds it from this checkout instead (RUSTPRESS_IMAGE names
   # another tag for it).
   rustpress:
-    image: ${RUSTPRESS_IMAGE:-ghcr.io/rustpress-cms/rustpress:0.4}
+    image: ${RUSTPRESS_IMAGE:-ghcr.io/rustpress-cms/rustpress:0.5}
     build: .
     pull_policy: missing
     restart: unless-stopped

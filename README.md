@@ -143,7 +143,7 @@ cp .env.example .env     # set the password and address
 docker compose up -d     # creates ./wordpress with the WordPress files
 ```
 
-Compose takes the released image (`ghcr.io/rustpress-cms/rustpress:0.4`) and the files of WordPress 7.1.5, the release RustPress follows; `docker compose build` builds the image from the checkout instead. Then open the site in the browser and follow the installer. For an existing site, point `WORDPRESS_DIR` in `.env` at its WordPress folder and import its database dump before the first start:
+Compose takes the released image (`ghcr.io/rustpress-cms/rustpress:0.5`) and the files of WordPress 7.1.5, the release RustPress follows; `docker compose build` builds the image from the checkout instead. Then open the site in the browser and follow the installer. For an existing site, point `WORDPRESS_DIR` in `.env` at its WordPress folder and import its database dump before the first start:
 
 ```sh
 docker compose up -d db

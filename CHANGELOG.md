@@ -2,7 +2,9 @@
 
 All notable changes to RustPress. Each release names the WordPress release it follows.
 
-## Unreleased
+## 0.5.0 (2026-11-29)
+
+Follows WordPress 7.1.5.
 
 - **A classic PHP theme without a port** (Astra, GeneratePress, ...) no longer gives empty pages: the website answers
   with a notice (503) that names the theme and what to do, the administration shows the same warning, and the server
