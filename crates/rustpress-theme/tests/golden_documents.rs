@@ -25,6 +25,8 @@ const URLS: &[&str] = &[
     "/bilder/",
     "/cover-bilder/",
     "/bildliste/",
+    // Embeds from the oEmbed cache (dev/seed_embeds.sh); an embedded post brings `wp-embed` to the head.
+    "/eingebettet/",
 ];
 
 fn fetch(path: &str) -> std::io::Result<String> {

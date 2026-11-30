@@ -773,30 +773,3 @@ pub async fn gallery_shortcode(
     output.push_str("\n\t\t</div>\n");
     Ok(output)
 }
-
-/// `WP_Embed::run_shortcode()` (`the_content` priority 8): `[embed]` runs before the blocks and `wpautop()`.
-pub fn run_embed_shortcodes(content: &str) -> String {
-    if !content.contains("[embed") {
-        return content.to_owned();
-    }
-    let tags = ["embed"];
-    let content = shortcodes::protect_html(content, true);
-    let mut out = String::with_capacity(content.len());
-    let mut at = 0;
-    while let Some(m) = shortcodes::find(&content, at, &tags) {
-        out.push_str(&content[at..m.start]);
-        if m.open_escape && m.close_escape {
-            out.push_str(&content[m.start + 1..m.end - 1]);
-        } else {
-            out.push_str(&format!(
-                "{}{}{}",
-                if m.open_escape { "[" } else { "" },
-                crate::media_shortcodes::embed(m.content.as_deref().unwrap_or("")),
-                if m.close_escape { "]" } else { "" }
-            ));
-        }
-        at = m.end;
-    }
-    out.push_str(&content[at..]);
-    shortcodes::unescape_invalid(&out)
-}

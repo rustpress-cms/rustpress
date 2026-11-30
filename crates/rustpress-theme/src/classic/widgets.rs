@@ -399,7 +399,10 @@ async fn display(
                 _ => "widget_block",
             };
             before = before.replace("widget_block", class);
-            let rendered = s.env.render_markup(&content, &s.env.root_context()).await?;
+            // `widget_block_content`: `WP_Embed::run_shortcode()` and `autoembed()` (8), `do_blocks()` (9).
+            let root = s.env.root_context();
+            let content = rustpress_blocks::embed::embed_filters(s.env, &root, &content).await?;
+            let rendered = s.env.render_markup(&content, &root).await?;
             Some(format!("{before}{rendered}{}", sidebar.after_widget))
         }
         _ => None,

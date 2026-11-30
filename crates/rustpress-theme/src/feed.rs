@@ -207,11 +207,12 @@ impl Ctx<'_> {
         let content = the_content(&self.env, post, &raw)
             .await?
             .replace("]]>", "]]&gt;");
-        // `the_content_feed`: `wp_staticize_emoji()`.
+        // `the_content_feed`: `wp_staticize_emoji()` and `_oembed_filter_feed_content()`.
         let formatting =
             rustpress_core::files::read(&self.wp_root.join("wp-includes").join("formatting.php"))
                 .unwrap_or_default();
         let content = rustpress_core::text::staticize_emoji(&content, &formatting);
+        let content = rustpress_blocks::embed::filter_feed_content(&content);
         Ok(self
             .site
             .plugins

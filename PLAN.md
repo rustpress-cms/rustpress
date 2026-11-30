@@ -108,7 +108,8 @@ is done; see HISTORY.md.
 1. ~~An honest `cargo test`~~ (done: the tests that need the reference are `#[ignore]`d instead of passing silently;
    recorded goldens of the formatting functions, `parse_url()`, the block parser and serializer and the style engine
    run without it).
-2. Embeds from WordPress's stored oEmbed cache (`_oembed_<md5>` post meta, `oembed_cache` posts).
+2. ~~Embeds from WordPress's stored oEmbed cache~~ (done: `WP_Embed` is ported and serves the `_oembed_<md5>` post
+   meta and `oembed_cache` posts WordPress stored, without asking a provider).
 3. A compat run with the Theme Unit Test data (separate database).
 4. `rustpress check` scans the content: blocks and shortcodes without an owner, embeds without a cache, Multisite,
    Polylang.
@@ -124,9 +125,10 @@ port requests ask for.
 
 **Website**
 - `core/rss` (network).
-- `autoembed()` of addresses of the site's own posts: WordPress embeds a paragraph or a line that holds only such an
-  address (the content of a post, of a template part and of the latest posts block, `_wp_apply_block_content_filters()`),
-  RustPress leaves the address as it is (found with a paragraph bound to `core/post-data` `link`).
+- Embeds without a cache: WordPress asks the provider (or, for an address of the site's own posts, itself) and stores
+  the answer; RustPress shows what WordPress shows for an address it cannot embed (the address, or a link in
+  `[embed]`). Once WordPress has rendered the page, the cache holds the answer and RustPress serves it. Own posts could
+  be embedded without the cache (`wp_filter_pre_oembed_result()`), with a new random secret each time.
 - Block bindings: sources of plugins (`register_block_bindings_source()`, ACF's `acf/field`); the format
   `human-diff` of the post date block.
 - Block hooks (`hooked_block_types`): no module registers hooked blocks yet, so `apply_block_hooks_to_content()` only

@@ -289,7 +289,7 @@ pub fn html_split(input: &str) -> Vec<String> {
 }
 
 /// `wp_replace_in_html_tags`: replaces inside tags only.
-fn replace_in_html_tags(haystack: &str, pairs: &[(&str, &str)]) -> String {
+pub fn replace_in_html_tags(haystack: &str, pairs: &[(&str, &str)]) -> String {
     let mut parts = html_split(haystack);
     for i in (1..parts.len()).step_by(2) {
         for (needle, replacement) in pairs {

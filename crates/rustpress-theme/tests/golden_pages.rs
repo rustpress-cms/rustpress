@@ -158,6 +158,8 @@ async fn page_bodies_match_wordpress() {
             // The database `category` template with an inheriting query loop of featured images.
             "/category/news/",
             "/category/tech/rust/page/2/",
+            // Embeds from the oEmbed cache (dev/seed_embeds.sh).
+            "/eingebettet/",
         ]
         .into_iter()
         .map(str::to_owned)

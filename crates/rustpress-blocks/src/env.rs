@@ -305,8 +305,10 @@ pub struct State {
     pub tab_counters: HashMap<String, u64>,
     /// The posts `the_post` ran for, in order (the main loop of a singular page and every loop item).
     pub looped_posts: Vec<u64>,
-    /// Classic scripts to load (`comment-reply`).
+    /// Classic scripts to load (`comment-reply`, `wp-embed`).
     pub scripts: Vec<String>,
+    /// `wp-embed` was enqueued before the MediaElement players, so it comes first in the head.
+    pub wp_embed_first: bool,
     /// Extra inline styles keyed by handle (e.g. per-block custom CSS).
     pub inline_styles: Vec<(String, String)>,
     /// static $has_submenus: once any navigation has submenus, later ones count as interactive.

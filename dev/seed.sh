@@ -159,6 +159,7 @@ fi
 ./seed_types.sh
 ./seed_blocks2.sh
 ./seed_blocks3.sh
+./seed_embeds.sh
 
 # Moves a fresh installation to 2026-10-24 (see the top). Only the dates written since the installation
 # are moved; a database that was seeded before keeps its dates. They are not shifted but laid out again one second

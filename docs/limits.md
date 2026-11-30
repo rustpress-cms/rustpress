@@ -17,7 +17,7 @@ RustPress has no PHP interpreter and never will. Everything that WordPress does 
 RustPress makes no requests to other servers, with one exception: the plugin directory of RustPress downloads the release of a plugin that a native module follows from WordPress.org and checks its SHA-256. Because of this:
 
 - No update checks, no theme or plugin directory of WordPress.org, no `credits.php` from api.wordpress.org.
-- No remote oEmbed: embeds of YouTube, Vimeo and other providers are not fetched. Embeds of the site's own posts work in most places (see PLAN.md for the gap in template parts and excerpts).
+- No remote oEmbed: embeds of YouTube, Vimeo and other providers are not fetched. RustPress serves the answers WordPress stored in its oEmbed cache (post meta `_oembed_*` and `oembed_cache` posts), so a site that ran on WordPress keeps the embeds its pages showed there; an embed WordPress never rendered shows as its address, as in WordPress when the provider does not answer.
 - No services that call out: Akismet, reCAPTCHA, hCaptcha and Turnstile, Stripe in Contact Form 7, the web API mailers of WP Mail SMTP (SMTP works).
 - No `core/rss` block and no RSS widget content.
 - The Site Health tests that need a loopback or the network report their own environment.

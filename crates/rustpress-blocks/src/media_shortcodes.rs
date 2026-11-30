@@ -342,12 +342,3 @@ pub fn video(env: &Env<'_>, post_id: u64, atts: &Atts, content: &str) -> Option<
         "<div style=\"{width_rule}\" class=\"wp-video\">{html}</div>"
     ))
 }
-
-/// `[embed]`: without a network the address becomes a link (`WP_Embed::maybe_make_link()`).
-pub fn embed(url: &str) -> String {
-    let url = url.trim();
-    if url.is_empty() {
-        return String::new();
-    }
-    format!("<a href=\"{0}\">{0}</a>", esc_url(url))
-}

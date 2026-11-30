@@ -62,6 +62,8 @@ pub async fn render_body(
         }
     });
     let started = std::time::Instant::now();
+    // `get_the_block_template_html()`: `$wp_embed->run_shortcode()` and `->autoembed()` before `do_blocks()`.
+    let markup = rustpress_blocks::embed::embed_filters(&env, &root, &markup).await?;
     let content = env.render_markup(&markup, &root).await?;
     let blocks_done = started.elapsed();
     env.with_state(|s| s.media.in_main_loop = false);

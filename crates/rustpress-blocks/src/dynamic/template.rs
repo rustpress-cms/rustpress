@@ -61,6 +61,13 @@ pub(super) async fn template_part(bc: &BlockCtx<'_>) -> Result<String> {
     let content =
         crate::images::filter_content_tags(bc.env, &content, &format!("template_part_{area}"))
             .await?;
+    // `_wp_apply_block_content_filters()` ends with `$wp_embed->autoembed()`.
+    let content = crate::embed::autoembed(
+        bc.env,
+        crate::embed::global_post_id(bc.env, &bc.context),
+        &content,
+    )
+    .await?;
 
     let requested = bc
         .attr_str("tagName")
@@ -85,7 +92,18 @@ pub(super) async fn pattern(bc: &BlockCtx<'_>) -> Result<String> {
     if !bc.env.with_state(|s| s.active_patterns.insert(key.clone())) {
         return Ok(String::new());
     }
-    let result = bc.env.render_markup(&markup, &root_context(bc)).await;
+    // `render_block_core_pattern()`: `do_blocks()`, then `$wp_embed->autoembed()` on the result.
+    let result = match bc.env.render_markup(&markup, &root_context(bc)).await {
+        Ok(html) => {
+            crate::embed::autoembed(
+                bc.env,
+                crate::embed::global_post_id(bc.env, &bc.context),
+                &html,
+            )
+            .await
+        }
+        Err(e) => Err(e),
+    };
     bc.env.with_state(|s| s.active_patterns.remove(&key));
     result
 }

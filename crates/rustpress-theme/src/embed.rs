@@ -488,6 +488,29 @@ pub async fn render(
             body.push_str(&format!("<link rel='stylesheet' id='{handle}-css' href='{includes_url}/blocks/{slug}/style.min.css?ver={version}' media='all' />\n"));
         }
     }
+    // An audio or video shortcode in the excerpt (an embedded `.mp4` too) queued the media player.
+    if state.mediaelement || state.playlist {
+        body.push_str(&format!("<link rel='stylesheet' id='mediaelement-css' href='{includes_url}/js/mediaelement/mediaelementplayer-legacy.min.css?ver=4.2.17' media='all' />\n<link rel='stylesheet' id='wp-mediaelement-css' href='{includes_url}/js/mediaelement/wp-mediaelement.min.css?ver={version}' media='all' />\n"));
+        let mut printer = crate::plugin_assets::ScriptPrinter::new(&includes_url, "3.7.1", "3.4.1")
+            .with_packages(wp_root, site);
+        body.push_str(&printer.core("jquery"));
+        if state.playlist {
+            body.push_str(&printer.core("wp-util"));
+            body.push_str(&printer.core("backbone"));
+        }
+        body.push_str(&crate::document::mediaelement_scripts(
+            site,
+            wp_root,
+            &includes_url,
+            &version,
+            state.vimeo,
+            state.mediaelement,
+        ));
+        if state.playlist {
+            printer.mark_printed(&["mediaelement", "mediaelement-core", "mediaelement-migrate"]);
+            body.push_str(&printer.core("wp-playlist"));
+        }
+    }
     // `wp_print_footer_scripts` (priority 10) runs before the emoji loader, which `wp_head` queued.
     body.push_str(&site.plugins.print_footer_scripts_early(site, q));
     body.push_str(&emoji_detection_script(site, wp_root, &version));
