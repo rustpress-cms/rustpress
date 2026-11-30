@@ -246,9 +246,10 @@ pub(super) async fn comment_template(bc: &BlockCtx<'_>) -> Result<String> {
     let threaded = options.get("thread_comments") == Some("1");
     let max_depth = options.u64("thread_comments_depth", 5);
     let wrapper = bc.wrapper_attributes(&[]);
+    let (alt, thread_alt) = bc.env.with_state(|s| s.comment_alt);
     let mut state = ListState {
-        alt: 0,
-        thread_alt: 0,
+        alt,
+        thread_alt,
         post_author: post.post_author,
     };
     let mut roots: Vec<&Comment> = if threaded {
@@ -266,6 +267,8 @@ pub(super) async fn comment_template(bc: &BlockCtx<'_>) -> Result<String> {
         roots.reverse();
     }
     let html = render_comments(bc, &comments, &roots, threaded, 1, max_depth, &mut state).await?;
+    bc.env
+        .with_state(|s| s.comment_alt = (state.alt, state.thread_alt));
     Ok(format!("<ol {wrapper}>{html}</ol>"))
 }
 
@@ -663,6 +666,7 @@ pub(super) async fn avatar(bc: &BlockCtx<'_>) -> Result<String> {
     };
     // `get_avatar_comment_types()`: only plain comments have avatars.
     if !comment.comment_type.is_empty() && comment.comment_type != "comment" {
+        crate::content::get_avatar_without_avatar(bc.env, size);
         return Ok(format!("<div {wrapper}></div>"));
     }
     let mut avatar = avatar_img(bc, &email, size, &alt, &image_classes, &image_styles);
@@ -1012,10 +1016,22 @@ pub(super) async fn post_comments_form(bc: &BlockCtx<'_>) -> Result<String> {
             fields.push('\n');
         }
     }
+    // `post_comments_form_block_form_defaults()` styles the button only in block themes.
+    let block_theme = bc.env.theme.is_block_theme();
     let submit = format!(
-        "<input name=\"submit\" type=\"submit\" id=\"submit\" class=\"wp-block-button__link wp-element-button\" value=\"{}\" />",
+        "<input name=\"submit\" type=\"submit\" id=\"submit\" class=\"{}\" value=\"{}\" />",
+        if block_theme {
+            "wp-block-button__link wp-element-button"
+        } else {
+            "submit"
+        },
         esc_attr(&site.tr("Post Comment"))
     );
+    let submit_class = if block_theme {
+        "form-submit wp-block-button"
+    } else {
+        "form-submit"
+    };
     let id_fields = format!(
         "<input type='hidden' name='comment_post_ID' value='{post_id}' id='comment_post_ID' />\n<input type='hidden' name='comment_parent' id='comment_parent' value='{}' />\n",
         reply_to.unwrap_or(0)
@@ -1038,6 +1054,6 @@ pub(super) async fn post_comments_form(bc: &BlockCtx<'_>) -> Result<String> {
         None => site.tr("Leave a Reply"),
     };
     Ok(format!(
-        "\t<div id=\"respond\" {wrapper}>\n\t\t<h3 id=\"reply-title\" class=\"comment-reply-title\">{reply_title}{cancel}</h3><form action=\"{action}\" method=\"post\" id=\"commentform\" class=\"comment-form\">{notes}{comment_field}{fields}<p class=\"form-submit wp-block-button\">{submit} {id_fields}</p>{unfiltered}</form>\t</div><!-- #respond -->\n\t"
+        "\t<div id=\"respond\" {wrapper}>\n\t\t<h3 id=\"reply-title\" class=\"comment-reply-title\">{reply_title}{cancel}</h3><form action=\"{action}\" method=\"post\" id=\"commentform\" class=\"comment-form\">{notes}{comment_field}{fields}<p class=\"{submit_class}\">{submit} {id_fields}</p>{unfiltered}</form>\t</div><!-- #respond -->\n\t"
     ))
 }

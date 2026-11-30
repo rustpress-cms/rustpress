@@ -18,7 +18,7 @@ mod extra;
 mod featured;
 mod gallery;
 mod icon;
-mod latest_posts;
+pub(crate) mod latest_posts;
 pub mod lightbox;
 mod media;
 mod navigation;

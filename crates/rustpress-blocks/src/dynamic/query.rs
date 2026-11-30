@@ -553,6 +553,22 @@ fn archive_title(bc: &BlockCtx<'_>) -> String {
             site.post_type_label(post_type),
             site.trx("Archives:", "post type archive title prefix"),
         ),
+        // `is_tax( 'post_format' )`: the plural name of the format, without a prefix.
+        Queried::Term(term) if f.is_tax && term.taxonomy == "post_format" => {
+            let title = match term.slug.as_str() {
+                "post-format-aside" => site.trx("Asides", "post format archive title"),
+                "post-format-gallery" => site.trx("Galleries", "post format archive title"),
+                "post-format-image" => site.trx("Images", "post format archive title"),
+                "post-format-video" => site.trx("Videos", "post format archive title"),
+                "post-format-quote" => site.trx("Quotes", "post format archive title"),
+                "post-format-link" => site.trx("Links", "post format archive title"),
+                "post-format-status" => site.trx("Statuses", "post format archive title"),
+                "post-format-audio" => site.trx("Audio", "post format archive title"),
+                "post-format-chat" => site.trx("Chats", "post format archive title"),
+                _ => site.tr("Archives"),
+            };
+            (title, String::new())
+        }
         Queried::Term(term) if f.is_tax => (
             term.name.clone(),
             rustpress_core::i18n::sprintf(

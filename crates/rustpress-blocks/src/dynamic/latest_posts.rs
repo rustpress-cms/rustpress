@@ -234,3 +234,45 @@ fn scalar(value: &Value) -> String {
         other => other.to_string(),
     }
 }
+
+/// `block_core_latest_posts_migrate_categories()` (a `render_block_data` filter): the old numeric string of
+/// `categories` becomes `[{"id": absint(...)}]`.
+pub(crate) fn migrate_categories(attrs: &mut serde_json::Map<String, Value>) {
+    if let Some(Value::String(id)) = attrs.get("categories")
+        && !id.is_empty()
+        && id != "0"
+    {
+        let id = absint(id);
+        attrs.insert("categories".into(), serde_json::json!([{ "id": id }]));
+    }
+}
+
+/// `absint()` of a string: the leading integer of `(int)`, without its sign.
+fn absint(text: &str) -> u64 {
+    let text = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
+    let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
+    let end = digits
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(digits.len());
+    digits[..end].parse().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrates_numeric_categories() {
+        let mut attrs = serde_json::Map::new();
+        attrs.insert("categories".into(), Value::from("6"));
+        migrate_categories(&mut attrs);
+        assert_eq!(attrs["categories"], serde_json::json!([{ "id": 6 }]));
+        for kept in ["", "0"] {
+            let mut attrs = serde_json::Map::new();
+            attrs.insert("categories".into(), Value::from(kept));
+            migrate_categories(&mut attrs);
+            assert_eq!(attrs["categories"], Value::from(kept));
+        }
+        assert_eq!(absint(" -12abc"), 12);
+    }
+}

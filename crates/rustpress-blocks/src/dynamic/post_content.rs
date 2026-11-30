@@ -29,7 +29,13 @@ pub(super) async fn render(bc: &BlockCtx<'_>) -> Result<String> {
     } else {
         1
     };
-    let raw = get_the_content(bc.env, &post, page, is_main_post).await?;
+    let mut raw = get_the_content(bc.env, &post, page, is_main_post).await?;
+    // `has_block( 'core/nextpage' )` of the global post: the page links go through `the_content` with the content.
+    if post.post_content.contains("<!-- wp:core/nextpage ")
+        || post.post_content.contains("<!-- wp:nextpage ")
+    {
+        raw.push_str(&crate::content::wp_link_pages(bc.env, &post).await?);
+    }
     let content = the_content(bc.env, &post, &raw).await;
     bc.env.with_state(|s| s.active_patterns.remove(&guard));
     let content = content?;

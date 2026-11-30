@@ -283,6 +283,9 @@ pub struct CommentQuery {
     pub statuses: Vec<String>,
     /// Only comments of published posts without a password (what an anonymous visitor may list).
     pub public_posts: bool,
+    /// `post_status => 'publish'`: only comments of published posts, with or without a password (the latest comments
+    /// block and the recent comments widget).
+    pub published_posts: bool,
     pub author_in: Vec<u64>,
     pub author_not_in: Vec<u64>,
     pub author_email: Option<String>,
@@ -307,6 +310,7 @@ impl Default for CommentQuery {
             types_not_in: Vec::new(),
             statuses: vec!["approve".into()],
             public_posts: true,
+            published_posts: false,
             author_in: Vec::new(),
             author_not_in: Vec::new(),
             author_email: None,
@@ -326,7 +330,7 @@ impl CommentQuery {
         qb.push(" FROM ")
             .push(db.prefix.table("comments"))
             .push(" c");
-        if self.public_posts {
+        if self.public_posts || self.published_posts {
             qb.push(" JOIN ")
                 .push(db.prefix.table("posts"))
                 .push(" p ON p.ID = c.comment_post_ID");
@@ -357,6 +361,8 @@ impl CommentQuery {
         }
         if self.public_posts {
             qb.push(" AND (p.post_status = 'publish' OR (p.post_type = 'attachment' AND p.post_status = 'inherit')) AND p.post_password = ''");
+        } else if self.published_posts {
+            qb.push(" AND p.post_status = 'publish'");
         }
         push_ids(qb, "c.comment_type", &self.types, false);
         push_ids(qb, "c.comment_type", &self.types_not_in, true);

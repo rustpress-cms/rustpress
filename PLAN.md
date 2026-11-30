@@ -110,7 +110,8 @@ is done; see HISTORY.md.
    run without it).
 2. ~~Embeds from WordPress's stored oEmbed cache~~ (done: `WP_Embed` is ported and serves the `_oembed_<md5>` post
    meta and `oembed_cache` posts WordPress stored, without asking a provider).
-3. A compat run with the Theme Unit Test data (separate database).
+3. ~~A compat run with the Theme Unit Test data~~ (done: `compat/reports/theme-unit-test.md`; what it found is fixed
+   except the differences listed under Website).
 4. `rustpress check` scans the content: blocks and shortcodes without an owner, embeds without a cache, Multisite,
    Polylang.
 5. Small visible differences: the `wp_page_menu()` fallback, the delete form of `users.php`, the double space in
@@ -124,7 +125,14 @@ port requests ask for.
 
 
 **Website**
-- `core/rss` (network).
+- `core/rss` (network). Without a network WordPress prints its error notice and the block's style; RustPress prints
+  neither (Theme Unit Test).
+- Ties in term lists (the Theme Unit Test's two categories `Foo A`; the tag cloud's 45 of 64 tags, many with one
+  post): WordPress lists them in the order MariaDB returns for its own query shape (`ORDER BY t.name` or `tt.count`
+  with `DISTINCT`), RustPress by the same key and then ID. WordPress does not define the order of ties either.
+- `/hello%2Dworld/`: WordPress finds the post for the encoded address and redirects, RustPress answers 404.
+- One page of the Theme Unit Test (`/tag/content/`) prints the image block's stylesheet as a link where RustPress
+  inlines it (the size budget of `wp_maybe_inline_styles()`).
 - Embeds without a cache: WordPress asks the provider (or, for an address of the site's own posts, itself) and stores
   the answer; RustPress shows what WordPress shows for an address it cannot embed (the address, or a link in
   `[embed]`). Once WordPress has rendered the page, the cache holds the answer and RustPress serves it. Own posts could

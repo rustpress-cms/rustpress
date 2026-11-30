@@ -120,6 +120,17 @@ fn sha256_hex(input: &str) -> String {
         .collect()
 }
 
+/// What `get_avatar()` does for a comment type without avatars (`get_avatar_comment_types()`): it works out the loading
+/// attributes, and so counts the image in the content media count, before it answers `false`.
+pub fn get_avatar_without_avatar(env: &Env<'_>, size: u64) {
+    let input = LoadingInput {
+        width: Some(size),
+        height: Some(size),
+        ..Default::default()
+    };
+    images::loading_attributes(env, "img", &input, "get_avatar");
+}
+
 /// `get_avatar()` for an email address.
 pub fn get_avatar(
     env: &Env<'_>,
@@ -263,6 +274,62 @@ pub async fn get_the_content_with(
         no_more_link,
         &permalink,
     ))
+}
+
+/// `wp_link_pages()` with its default arguments (`<p class="post-nav-links">Pages: 1 2</p>`) for a post that
+/// `setup_postdata()` set up: `$page` is the main query's `page`, `$more` is on for the queried post or page, in feeds
+/// and on a later page. Empty unless the post is split by `<!--nextpage-->`.
+pub async fn wp_link_pages(env: &Env<'_>, post: &Post) -> Result<String> {
+    let pages = post_pages(&post.post_content);
+    if pages.len() < 2 {
+        return Ok(String::new());
+    }
+    let site = env.site;
+    let q = env.query;
+    let page = q.vars.u64("page").filter(|page| *page != 0).unwrap_or(1);
+    let more = (q.queried_object_id() == post.id && (q.flags.is_page || q.flags.is_single))
+        || q.flags.is_feed
+        || page > 1;
+    let permalink = site.permalink(post).await?;
+    let mut out = format!("<p class=\"post-nav-links\">{}", site.tr("Pages:"));
+    for number in 1..=pages.len() as u64 {
+        let link = if number != page || (!more && page == 1) {
+            // `_wp_link_page()`.
+            let url = if number == 1 {
+                permalink.clone()
+            } else if !site.uses_pretty_permalinks()
+                || matches!(post.post_status.as_str(), "draft" | "pending")
+            {
+                rustpress_core::urls::add_query_arg(&permalink, "page", &number.to_string())
+            } else if site.settings.show_on_front == rustpress_core::settings::ShowOnFront::Page
+                && site.settings.page_on_front == post.id
+            {
+                format!(
+                    "{}/{}",
+                    permalink.trim_end_matches(['/', '\\']),
+                    site.user_trailingslashit(&format!("page/{number}"))
+                )
+            } else {
+                format!(
+                    "{}/{}",
+                    permalink.trim_end_matches(['/', '\\']),
+                    site.user_trailingslashit(&number.to_string())
+                )
+            };
+            format!(
+                "<a href=\"{}\" class=\"post-page-numbers\">{number}</a>",
+                esc_url(&url)
+            )
+        } else {
+            format!(
+                "<span class=\"post-page-numbers current\" aria-current=\"page\">{number}</span>"
+            )
+        };
+        out.push(' ');
+        out.push_str(&link);
+    }
+    out.push_str("</p>");
+    Ok(out)
 }
 
 /// The pages of a post, as `WP_Query::generate_postdata()` splits them.

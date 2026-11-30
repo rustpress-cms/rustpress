@@ -881,7 +881,8 @@ async fn rss2_comments(
     };
     let link = match &post {
         Some(p) if q.flags.is_single => esc_url(&c.site.permalink(p).await?),
-        None if singular => String::new(),
+        // `is_single()` without a post prints an empty `the_permalink_rss()`; a page that was not found the home URL.
+        None if q.flags.is_single => String::new(),
         _ => home.to_owned(),
     };
     let mut out = String::new();

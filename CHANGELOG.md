@@ -17,6 +17,14 @@ All notable changes to RustPress. Each release names the WordPress release it fo
   `[embed]`, in posts, templates, patterns, synced patterns and block widgets, in feeds (without the hiding `style`)
   and in the embed view of a post. An embedded post brings `wp-embed.min.js`, an embedded video file the media player.
 
+- **Theme Unit Test:** a compat run with the theme review team's test data found and fixed: the page links of split
+  posts in block themes, titles with markup or quotes in `<title>`, time archives, archive titles of post formats,
+  term descriptions (paragraphs as in WordPress), the alternating classes of comments over several comment blocks,
+  lazy loading of avatars after pingbacks, the avatar `alt` of the latest comments, comments of protected posts in the
+  latest comments, the comment form of a comments block in classic themes, redirects of guessed addresses with
+  `comment-page-N`, `page/N` or `trackback`, the channel link of a comment feed of a missing page, and the latest posts block with a category saved by old
+  versions of the editor.
+
 ## 0.5.0 (2026-11-29)
 
 Follows WordPress 7.1.5.

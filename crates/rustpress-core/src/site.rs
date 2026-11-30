@@ -395,6 +395,13 @@ impl Site {
         tags
     }
 
+    /// A term's description for display (`term_description()`, `sanitize_term_field()` in the `display` context): the
+    /// `term_description` filters `wptexturize()`, `convert_chars()`, `wpautop()` and `shortcode_unautop()`.
+    pub fn term_description_display(&self, description: &str) -> String {
+        let text = crate::formatting::convert_chars(&self.texturize(description));
+        self.shortcode_unautop(&crate::formatting::wpautop(&text))
+    }
+
     /// `shortcode_unautop()` for the registered shortcodes.
     pub fn shortcode_unautop(&self, text: &str) -> String {
         crate::shortcodes::shortcode_unautop_with(text, &self.shortcode_tags())
