@@ -14,6 +14,7 @@ pub mod dimensions;
 pub mod duotone;
 pub mod dynamic;
 pub mod elements;
+pub mod embed;
 pub mod env;
 pub mod excerpt;
 pub mod fluid;

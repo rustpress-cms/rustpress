@@ -510,7 +510,11 @@ async fn apply_the_content(
     prefix: &str,
     filter_tags: bool,
 ) -> Result<String> {
-    let raw = crate::shortcodes::run_embed_shortcodes(raw).replace("]]>", "]]&gt;");
+    // `WP_Embed::run_shortcode()` and `WP_Embed::autoembed()` (8), before `do_blocks()` (9).
+    let raw = crate::embed::run_shortcode(env, Some(post.id), raw).await?;
+    let raw = crate::embed::autoembed(env, Some(post.id), &raw)
+        .await?
+        .replace("]]>", "]]&gt;");
     let blocks = has_blocks(&raw);
     let mut out = env.render_markup(&raw, &context_for_post(post)).await?;
     out = env.site.texturize(&out);
@@ -546,16 +550,18 @@ async fn apply_the_content(
 }
 
 /// The `the_content` filters without `do_blocks()` as a plugin hooks them to a filter of its own (ACF's
-/// `acf_the_content`), in the order of their priorities: `[embed]` (8; `autoembed()` changes nothing without a
-/// network), `wptexturize`, `wpautop`, `shortcode_unautop` and `wp_filter_content_tags` (10), `capital_P_dangit` and
-/// `do_shortcode` (11), `convert_smilies` (20).
+/// `acf_the_content`), in the order of their priorities: `[embed]` and `autoembed()` (8), `wptexturize`, `wpautop`,
+/// `shortcode_unautop` and `wp_filter_content_tags` (10), `capital_P_dangit` and `do_shortcode` (11),
+/// `convert_smilies` (20).
 pub async fn content_filters(
     env: &Env<'_>,
     post: Option<&Arc<Post>>,
     text: &str,
     context: &str,
 ) -> Result<String> {
-    let mut out = crate::shortcodes::run_embed_shortcodes(text);
+    let post_id = post.map(|p| p.id);
+    let mut out = crate::embed::run_shortcode(env, post_id, text).await?;
+    out = crate::embed::autoembed(env, post_id, &out).await?;
     out = env.site.texturize(&out);
     out = wpautop(&out);
     out = env.site.shortcode_unautop(&out);

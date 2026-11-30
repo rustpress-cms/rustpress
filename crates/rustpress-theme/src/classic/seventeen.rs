@@ -2258,6 +2258,11 @@ async fn wp_footer(
     }
     out.push_str(&printer.scripts(&late_scripts, true));
     let includes_url = site.site_url("wp-includes");
+    // `wp-embed`, enqueued by the content after `wp_head()`, prints in the order the scripts were enqueued.
+    let wp_embed = crate::document::wp_embed_script(state, &site.site_url("wp-includes"), &version);
+    if state.wp_embed_first {
+        out.push_str(wp_embed.as_deref().unwrap_or_default());
+    }
     if state.playlist {
         // The head has printed jQuery.
         printer.mark_printed(&["jquery"]);
@@ -2277,6 +2282,9 @@ async fn wp_footer(
     if state.playlist {
         printer.mark_printed(&["mediaelement", "mediaelement-core", "mediaelement-migrate"]);
         out.push_str(&printer.core("wp-playlist"));
+    }
+    if !state.wp_embed_first {
+        out.push_str(wp_embed.as_deref().unwrap_or_default());
     }
     out.push_str(&site.plugins.print_footer_scripts_early(site, ctx.q));
     out.push_str(&emoji_detection_script(site, wp_root, &version));

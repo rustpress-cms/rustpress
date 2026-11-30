@@ -1046,7 +1046,10 @@ pub(super) async fn reusable_block(bc: &BlockCtx<'_>) -> Result<String> {
     bc.env
         .with_state(|s| s.active_patterns.insert(seen.clone()));
     let post = Arc::new(post);
-    let result = bc.env.render_markup(&post.post_content, bc.available).await;
+    let result = match crate::embed::embed_filters(bc.env, &bc.context, &post.post_content).await {
+        Ok(content) => bc.env.render_markup(&content, bc.available).await,
+        Err(e) => Err(e),
+    };
     bc.env.with_state(|s| s.active_patterns.remove(&seen));
     result
 }

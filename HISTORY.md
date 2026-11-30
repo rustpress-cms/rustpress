@@ -1800,3 +1800,29 @@ them as passed although they had checked nothing; only `RUSTPRESS_REQUIRE_REFERE
     `red;background:url(javascript:...)` the `color:red` stays, as in WordPress.
   - Block attributes: `json_encode()` writes floats without `.0` (`1000`, `1.0e+25`, `-0`), and the parser reads
     numbers like `json_decode()` (a literal `-0` is the integer 0, integers beyond 64 bits are floats).
+
+## Embeds from the oEmbed cache (2026-11-30)
+
+Item 2 of the plan of 2026-11-30. RustPress made no requests to providers and read nothing of what WordPress had
+stored, so every YouTube or Vimeo embed showed as a bare address.
+
+- `rustpress-blocks/src/embed.rs` ports `WP_Embed`: `shortcode()` computes the cache key as WordPress does
+  (`md5( $url . serialize( wp_parse_args( $attr, wp_embed_defaults( $url ) ) ) )`, with the theme's `$content_width`),
+  reads the post meta `_oembed_<key>` of the current post or, without a post, the `oembed_cache` post named after the
+  key, and serves the stored HTML whatever its age (`usecache`). `{{unknown}}` and a missing answer give
+  `maybe_make_link()`. The handlers that need no network are ported: `youtube_embed_url` (an `/embed/` address
+  becomes the `watch?v=` one), audio and video files (`[audio]`/`[video]`). `run_shortcode()` replaces the old
+  `[embed]` handling, `autoembed()` follows the line and paragraph patterns.
+- Where WordPress runs them: `the_content` (priority 8, before `do_blocks()`), the block template
+  (`get_the_block_template_html()`), the pattern block (after `do_blocks()`), the synced pattern block, template parts
+  (`_wp_apply_block_content_filters()`) and block widgets (`widget_block_content`).
+- `wp_maybe_enqueue_oembed_host_js()`: a cached embedded post enqueues `wp-embed`, printed in the head of block themes
+  in the order it was enqueued (before or after the media player's jQuery) and in the footer of the classic themes.
+- `_oembed_filter_feed_content()` on `the_content_feed` removes the hiding `style` of embedded posts in feeds.
+- The embed view of a post (`/embed/`) now prints the media player's styles and scripts when its excerpt holds an
+  audio or video file, as WordPress does.
+- `dev/seed_embeds.sh` adds the post `eingebettet` with cached answers to the reference; the page and document goldens
+  compare it. Compared on a scratch WordPress 7.1.5 with Twenty Twenty-Five, Twenty Twenty-One, Twenty Twenty and
+  Twenty Seventeen: the post, the home page, the archives, the feed, the REST answer and the embed view are equal.
+- Open: an embed WordPress has not cached yet stays an address (WordPress would ask the provider, or itself for the
+  site's own posts, and store the answer).

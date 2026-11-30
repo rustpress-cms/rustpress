@@ -12,6 +12,11 @@ All notable changes to RustPress. Each release names the WordPress release it fo
   of the style engine goes through `safecss_filter_attr()`. Numbers in block attributes are written as
   `json_encode()` writes them.
 
+- **Embeds:** YouTube, Vimeo, embedded WordPress posts and the other oEmbed providers show as in WordPress, from the
+  answers WordPress stored in its oEmbed cache (no request goes out): embed blocks, addresses on a line of their own,
+  `[embed]`, in posts, templates, patterns, synced patterns and block widgets, in feeds (without the hiding `style`)
+  and in the embed view of a post. An embedded post brings `wp-embed.min.js`, an embedded video file the media player.
+
 ## 0.5.0 (2026-11-29)
 
 Follows WordPress 7.1.5.

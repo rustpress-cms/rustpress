@@ -1045,6 +1045,17 @@ pub(crate) fn emoji_detection_script(site: &Site, wp_root: &Path, version: &str)
     )
 }
 
+/// `wp-embed`, when `wp_maybe_enqueue_oembed_host_js()` enqueued it for an embedded post in the rendered HTML.
+pub(crate) fn wp_embed_script(
+    state: &rustpress_blocks::env::State,
+    includes_url: &str,
+    version: &str,
+) -> Option<String> {
+    state.scripts.iter().any(|h| h == "wp-embed").then(|| {
+        format!("<script data-wp-strategy=\"defer\" defer id=\"wp-embed-js\" src=\"{includes_url}/js/wp-embed.min.js?ver={version}\"></script>\n")
+    })
+}
+
 /// The scripts `wp_enqueue_script( 'wp-mediaelement' )` brings to the footer.
 pub(crate) fn mediaelement_scripts(
     site: &Site,
@@ -1729,8 +1740,17 @@ pub async fn render_document_with(
     let mut printer = crate::plugin_assets::ScriptPrinter::new(&includes_url, "3.7.1", "3.4.1")
         .with_packages(&theme.wp_root, site);
     let mut head_scripts = String::new();
+    // `wp-embed`, enqueued by `wp_maybe_enqueue_oembed_host_js()` while the template rendered, before `wp_head()`; the
+    // head prints the scripts in the order they were enqueued.
+    let wp_embed = wp_embed_script(state, &includes_url, &version);
+    if state.wp_embed_first {
+        head_scripts.push_str(wp_embed.as_deref().unwrap_or_default());
+    }
     if state.mediaelement || state.playlist || preview.is_some() {
         head_scripts.push_str(&printer.core("jquery"));
+    }
+    if !state.wp_embed_first {
+        head_scripts.push_str(wp_embed.as_deref().unwrap_or_default());
     }
     head_scripts.push_str(&printer.scripts(&plugin_assets.scripts, false));
     let styles = format!("{styles}{head_scripts}");
