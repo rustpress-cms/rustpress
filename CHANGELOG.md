@@ -29,6 +29,12 @@ All notable changes to RustPress. Each release names the WordPress release it fo
   and RustPress does not render (with how often they are used), embeds without a stored answer from their provider, a
   Multisite network by its tables, and multilingual plugins such as Polylang and WPML with what is lost.
 
+- **Delete Users** in the administration asks per user, as WordPress 7.1.5 does: users without content are deleted
+  without a question, the current user is listed but kept, and the messages after the deletion match.
+- **Smaller differences:** the patterns of the pattern directory are cleaned with `wp_kses_post()` like in WordPress,
+  a menu location whose menu is gone shows the page list (`wp_page_menu()`) in the Customizer's preview of Twenty
+  Seventeen, and the toolbar shows the login next to a display name that differs from it.
+
 ## 0.5.0 (2026-11-29)
 
 Follows WordPress 7.1.5.

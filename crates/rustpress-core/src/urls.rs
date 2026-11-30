@@ -668,6 +668,80 @@ pub fn add_query_arg(url: &str, key: &str, value: &str) -> String {
     rebuild_query(url, key, Some(value))
 }
 
+/// `parse_str()` of a query, written back flat the way `build_query()` walks the array: a key with brackets joins
+/// the array of its name at the place where that name first appeared, `[]` takes the next integer index, and a
+/// repeated key keeps its place with the later value.
+fn parse_str_flat(query: &str) -> Vec<(String, String)> {
+    struct Group {
+        name: String,
+        plain: Option<String>,
+        items: Vec<(String, String)>,
+        next: u64,
+    }
+    let mut groups: Vec<Group> = Vec::new();
+    for part in query.split('&').filter(|p| !p.is_empty()) {
+        let (k, v) = part.split_once('=').unwrap_or((part, ""));
+        let decode = |s: &str| {
+            String::from_utf8_lossy(&crate::rewrite::urldecode(s.replace('+', " ").as_bytes()))
+                .into_owned()
+        };
+        let (k, v) = (decode(k), decode(v));
+        let (name, sub) = match k.find('[') {
+            Some(at) if at > 0 && k.ends_with(']') => {
+                (k[..at].to_owned(), Some(k[at + 1..k.len() - 1].to_owned()))
+            }
+            _ => (k.clone(), None),
+        };
+        let at = match groups.iter().position(|g| g.name == name) {
+            Some(at) => at,
+            None => {
+                groups.push(Group {
+                    name: name.clone(),
+                    plain: None,
+                    items: Vec::new(),
+                    next: 0,
+                });
+                groups.len() - 1
+            }
+        };
+        let group = &mut groups[at];
+        match sub {
+            None => {
+                group.items.clear();
+                group.plain = Some(v);
+            }
+            Some(sub) => {
+                group.plain = None;
+                let sub = if sub.is_empty() {
+                    group.next.to_string()
+                } else {
+                    sub
+                };
+                if let Ok(n) = sub.parse::<u64>() {
+                    group.next = group.next.max(n + 1);
+                }
+                match group.items.iter_mut().find(|(s, _)| *s == sub) {
+                    Some(item) => item.1 = v,
+                    None => group.items.push((sub, v)),
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for group in groups {
+        match group.plain {
+            Some(v) => out.push((group.name, v)),
+            None => out.extend(
+                group
+                    .items
+                    .into_iter()
+                    .map(|(sub, v)| (format!("{}[{sub}]", group.name), v)),
+            ),
+        }
+    }
+    out
+}
+
 /// `remove_query_arg( $key, $url )`.
 pub fn remove_query_arg(url: &str, key: &str) -> String {
     rebuild_query(url, key, None)
@@ -681,10 +755,14 @@ fn rebuild_query(url: &str, key: &str, value: Option<&str>) -> String {
     let (path, query) = before_fragment
         .split_once('?')
         .unwrap_or((before_fragment, ""));
-    let mut pairs: Vec<(String, String)> = crate::canonical::parse_qs(query)
+    let mut pairs: Vec<(String, String)> = parse_str_flat(query)
         .into_iter()
         .map(|(k, v)| (k, crate::canonical::php_urlencode(&v)))
         .collect();
+    if value.is_none() && !key.contains('[') {
+        // The whole array of a key goes, as `unset( $qs[ $key ] )` does.
+        pairs.retain(|(k, _)| k.split('[').next() != Some(key) || k == key);
+    }
     match (pairs.iter().position(|(k, _)| k == key), value) {
         (Some(at), Some(v)) => pairs[at].1 = v.to_owned(),
         (Some(at), None) => {
@@ -798,6 +876,18 @@ mod tests {
         );
         assert_eq!(remove_query_arg("http://a/?paged=2", "paged"), "http://a/");
         assert_eq!(remove_query_arg("http://a/", "paged"), "http://a/");
+    }
+
+    #[test]
+    fn query_arrays_are_rebuilt_like_build_query() {
+        assert_eq!(
+            remove_query_arg(
+                "/wp-admin/users.php?action=delete&users[]=3&users%5B%5D=4&x=1&users[]=2&_wp_http_referer=a",
+                "_wp_http_referer"
+            ),
+            "/wp-admin/users.php?action=delete&users%5B0%5D=3&users%5B1%5D=4&users%5B2%5D=2&x=1"
+        );
+        assert_eq!(remove_query_arg("/a?b[k]=1&b[k]=2&c=3", "b"), "/a?c=3");
     }
 
     #[test]

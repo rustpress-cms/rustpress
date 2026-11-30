@@ -194,4 +194,29 @@ impl Db {
             .fetch_all(&self.pool)
             .await?)
     }
+
+    /// Whether the user owns a post or a link: the two queries of the "Delete Users" screen
+    /// (`SELECT ID FROM posts WHERE post_author = %d LIMIT 1`, then `link_owner` in `links`).
+    pub async fn user_has_content(&self, user_id: u64) -> Result<bool> {
+        let sql = format!(
+            "SELECT ID FROM {} WHERE post_author = ? LIMIT 1",
+            self.prefix.table("posts")
+        );
+        let post: Option<u64> = sqlx::query_scalar(AssertSqlSafe(sql))
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        if post.is_some_and(|id| id != 0) {
+            return Ok(true);
+        }
+        let sql = format!(
+            "SELECT link_id FROM {} WHERE link_owner = ? LIMIT 1",
+            self.prefix.table("links")
+        );
+        let link: Option<u64> = sqlx::query_scalar(AssertSqlSafe(sql))
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(link.is_some_and(|id| id != 0))
+    }
 }

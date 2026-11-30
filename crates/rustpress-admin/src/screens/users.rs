@@ -63,31 +63,61 @@ pub fn edit_link(ctx: &Ctx<'_>, user_id: u64) -> String {
     }
 }
 
-fn update_message(ctx: &Ctx<'_>, code: &str) -> Option<(String, bool)> {
+/// The notices of `users.php?update=...` (one, or two when some of the users were deleted anyway).
+fn update_message(ctx: &Ctx<'_>, code: &str) -> Option<Vec<(String, bool)>> {
     let tr = |s: &str| ctx.tr(s);
-    let count = ctx
+    let delete_count = ctx
         .request
-        .get("count")
-        .and_then(|c| c.parse::<i64>().ok())
-        .unwrap_or(1);
-    Some(match code {
-        "del" | "del_many" => (
-            sprintf(
-                &ctx.site()
-                    .trn("%s user deleted.", "%s users deleted.", count),
-                &[&ctx.site().number_i18n(count.unsigned_abs())],
-            ),
-            false,
-        ),
+        .get("delete_count")
+        .and_then(|c| c.trim().parse::<i64>().ok())
+        .unwrap_or(0);
+    let others = |first: (String, bool)| {
+        let mut all = vec![first];
+        if delete_count > 0 {
+            all.push((tr("Other users have been deleted."), false));
+        }
+        Some(all)
+    };
+    let one = |message: String, error: bool| Some(vec![(message, error)]);
+    match code {
+        "del" | "del_many" => {
+            let message = if delete_count == 1 {
+                tr("User deleted.")
+            } else {
+                sprintf(
+                    &ctx.site()
+                        .trn("%s user deleted.", "%s users deleted.", delete_count),
+                    &[&ctx.site().number_i18n(delete_count.unsigned_abs())],
+                )
+            };
+            return one(message, false);
+        }
+        "err_admin_del" => return others((tr("You cannot delete the current user."), true)),
+        "err_missing_reassign" => {
+            return others((
+                tr(
+                    "Users could not be deleted because no user was selected for content reassignment.",
+                ),
+                true,
+            ));
+        }
+        "err_admin_role" => {
+            let mut all = vec![(
+                tr(
+                    "You cannot change your own role to one that does not allow managing other users. Your role was not changed.",
+                ),
+                true,
+            )];
+            if delete_count > 0 {
+                all.push((tr("Other user roles have been changed."), false));
+            }
+            return Some(all);
+        }
+        _ => {}
+    }
+    Some(vec![match code {
         "add" => (tr("New user created."), false),
         "promote" => (tr("Changed roles."), false),
-        "err_admin_role" => (
-            tr(
-                "You cannot change your own role to one that does not allow managing other users. Your role was not changed.",
-            ),
-            true,
-        ),
-        "err_admin_del" => (tr("You cannot delete the current user."), true),
         "remove" => (tr("User removed from this site."), false),
         "resetpassword" => {
             let reset = ctx
@@ -110,7 +140,7 @@ fn update_message(ctx: &Ctx<'_>, code: &str) -> Option<(String, bool)> {
             (message, false)
         }
         _ => return None,
-    })
+    }])
 }
 
 /// `users.php`.
@@ -383,19 +413,21 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
     // The messages of the last action come before the page (`wp_get_admin_notice()`).
     let mut h = String::from("\t\t");
     if let Some(code) = request.get("update")
-        && let Some((message, error)) = update_message(ctx, code)
+        && let Some(messages) = update_message(ctx, code)
     {
-        h.push_str(
-            super::notices::notice(
-                &message,
-                "",
-                true,
-                "message",
-                &[if error { "error" } else { "updated" }],
-                true,
-            )
-            .trim_end_matches('\n'),
-        );
+        for (message, error) in messages {
+            h.push_str(
+                super::notices::notice(
+                    &message,
+                    "",
+                    true,
+                    "message",
+                    &[if error { "error" } else { "updated" }],
+                    true,
+                )
+                .trim_end_matches('\n'),
+            );
+        }
     }
     h.push_str("\n\t\t<div class=\"wrap\">\n\t\t<h1 class=\"wp-heading-inline\">\n\t\t\t");
     h.push_str(&format!("{}\t\t</h1>\n\n", esc_html(&title)));
@@ -690,8 +722,14 @@ async fn handle_action(ctx: &Ctx<'_>, action: &str) -> Option<AdminResponse> {
         redirect(&ctx.admin_url(&format!("users.php?update={code}{extra}")))
     };
     match action {
-        "delete" | "dodelete" | "remove" | "doremove" if !users.is_empty() => {
-            if !ctx.can("delete_users") && !ctx.can("remove_users") {
+        "delete" => {
+            if !ctx.verify_nonce("bulk-users") {
+                return Some(expired());
+            }
+            if users.is_empty() {
+                return Some(redirect("users.php"));
+            }
+            if !ctx.can("delete_users") {
                 return Some(die(
                     ctx.env,
                     403,
@@ -702,23 +740,47 @@ async fn handle_action(ctx: &Ctx<'_>, action: &str) -> Option<AdminResponse> {
                     ),
                 ));
             }
-            let confirm = action == "dodelete" || action == "doremove";
-            if confirm && !ctx.verify_nonce("delete-users") {
+            return Some(delete_confirmation(ctx, &users).await);
+        }
+        "dodelete" => {
+            if !ctx.verify_nonce("delete-users") {
                 return Some(expired());
             }
-            if !confirm && !ctx.verify_nonce("bulk-users") {
-                return Some(expired());
+            if users.is_empty() {
+                return Some(redirect("users.php"));
             }
-            let ids: Vec<u64> = users
+            let any_option = request
+                .form
                 .iter()
-                .copied()
-                .filter(|id| *id != ctx.user.id)
-                .collect();
-            if ids.is_empty() {
-                return Some(self_redirect("err_admin_del", ""));
+                .chain(request.query.iter())
+                .any(|(k, v)| {
+                    k.starts_with("delete_option[") || (k == "delete_option" && !v.is_empty())
+                });
+            if !any_option {
+                // `wp_nonce_url()` of the confirmation screen again, with the error.
+                // `add_query_arg()` writes the list again with its indexes.
+                let list: Vec<String> = users
+                    .iter()
+                    .enumerate()
+                    .map(|(i, id)| format!("users%5B{i}%5D={id}"))
+                    .collect();
+                let url = ctx.admin_url(&format!(
+                    "users.php?action=delete&{}&error=true&_wpnonce={}",
+                    list.join("&"),
+                    ctx.create_nonce("bulk-users")
+                ));
+                return Some(redirect(&url));
             }
-            if !confirm {
-                return Some(delete_confirmation(ctx, &ids).await);
+            if !ctx.can("delete_users") {
+                return Some(die(
+                    ctx.env,
+                    403,
+                    "WordPress &rsaquo; Error",
+                    &format!(
+                        "<p>{}</p>",
+                        tr("Sorry, you are not allowed to delete users.")
+                    ),
+                ));
             }
             let Some(writer) = ctx.env.writer else {
                 return Some(read_only(ctx));
@@ -730,22 +792,43 @@ async fn handle_action(ctx: &Ctx<'_>, action: &str) -> Option<AdminResponse> {
                 user: &ctx.user,
                 now: ctx.env.now,
             };
-            let reassign = if request.post_field("delete_option") == Some("reassign") {
-                request
-                    .post_field("reassign_user")
-                    .and_then(|v| v.parse::<u64>().ok())
-            } else {
-                None
-            };
+            let mut update = "del";
             let mut deleted = 0;
-            for id in &ids {
-                if content.delete_user(*id, reassign).await.unwrap_or(false) {
-                    deleted += 1;
+            for id in &users {
+                if *id == ctx.user.id {
+                    update = "err_admin_del";
+                    continue;
                 }
+                let option = request.request(&format!("delete_option[{id}]"));
+                let reassign = request
+                    .request(&format!("reassign_user[{id}]"))
+                    .filter(|v| !v.is_empty() && *v != "0");
+                match option {
+                    Some("reassign") if reassign.is_none() => {
+                        update = "err_missing_reassign";
+                        continue;
+                    }
+                    Some("delete") => content.delete_user(*id, None).await.or_log(),
+                    Some("reassign") => {
+                        let to = reassign.and_then(|v| v.trim().parse::<u64>().ok());
+                        content.delete_user(*id, to).await.or_log();
+                    }
+                    _ => {}
+                }
+                deleted += 1;
             }
-            return Some(self_redirect(
-                if deleted == 1 { "del" } else { "del_many" },
-                &format!("&count={deleted}"),
+            // `$redirect` is the relative `users.php` here, and `wp_redirect()` sends it as it is.
+            return Some(redirect(&format!(
+                "users.php?delete_count={deleted}&update={update}"
+            )));
+        }
+        // `remove` and `doremove` are for a network only.
+        "remove" | "doremove" if !users.is_empty() => {
+            return Some(die(
+                ctx.env,
+                400,
+                "WordPress &rsaquo; Error",
+                &format!("<p>{}</p>", tr("You cannot remove users.")),
             ));
         }
         _ if request.get("changeit").is_some()
@@ -855,61 +938,117 @@ async fn handle_action(ctx: &Ctx<'_>, action: &str) -> Option<AdminResponse> {
     None
 }
 
-/// The "Delete Users" confirmation screen.
-async fn delete_confirmation(ctx: &Ctx<'_>, ids: &[u64]) -> AdminResponse {
+/// The "Delete Users" confirmation screen (`case 'delete'` of `users.php`): one choice per user who owns content,
+/// the current user listed but not deleted.
+async fn delete_confirmation(ctx: &Ctx<'_>, all_user_ids: &[u64]) -> AdminResponse {
     let tr = |s: &str| ctx.tr(s);
-    let users = ctx.env.db.users_by_ids(ids).await.unwrap_or_default();
+    let db = ctx.env.db;
+    // The users that are deleted: all but the current one (`exclude` of the dropdowns).
+    let user_ids: Vec<u64> = all_user_ids
+        .iter()
+        .copied()
+        .filter(|id| *id != ctx.user.id)
+        .collect();
     let mut h = format!(
-        "<form method=\"post\" name=\"updateusers\" id=\"updateusers\">\n{}\n<div class=\"wrap\">\n<h1>{}</h1>\n",
+        "<form method=\"post\" name=\"updateusers\" id=\"updateusers\" class=\"delete-and-reassign-users-form\">\n\t\t{}\t\t\n\t\t<div class=\"wrap\">\n\t\t<h1>{}</h1>\n\n\t\t",
         ctx.nonce_field("delete-users"),
         tr("Delete Users")
     );
+    if ctx.request.request("error").is_some() {
+        h.push_str(&super::notices::notice(
+            &format!(
+                "<strong>{}</strong> {}",
+                tr("Error:"),
+                tr("Please select an option.")
+            ),
+            "",
+            false,
+            "",
+            &["error"],
+            true,
+        ));
+    }
     h.push_str(&format!(
-        "<p>{}</p>\n<ul>\n",
-        if ids.len() > 1 {
-            tr("You have specified these users for deletion:")
-        } else {
+        "\n\t\t\t\t\t<p>{}</p>\n\t\t\n\t\t<ul>\n\t\t",
+        if all_user_ids.len() == 1 {
             tr("You have specified this user for deletion:")
+        } else {
+            tr("You have specified these users for deletion:")
         }
     ));
-    for user in &users {
+    let everyone: Vec<User> = db.all_users().await.unwrap_or_default();
+    let mut go_delete = 0;
+    for id in all_user_ids {
+        let login = everyone
+            .iter()
+            .find(|u| u.id == *id)
+            .map(|u| esc_html(&u.user_login))
+            .unwrap_or_default();
+        if *id == ctx.user.id {
+            h.push_str("<li>");
+            h.push_str(&sprintf(
+                &tr("ID #%1$s: %2$s <strong>The current user will not be deleted.</strong>"),
+                &[&id.to_string(), &login],
+            ));
+            h.push_str("</li>\n");
+            continue;
+        }
         h.push_str(&format!(
-            "<li><input type=\"hidden\" name=\"users[]\" value=\"{id}\" />{}</li>\n",
-            sprintf(
-                &tr("ID #%1$s: %2$s"),
-                &[&user.id.to_string(), &esc_html(&user.user_login)]
-            ),
-            id = user.id
+            "<li><input type=\"hidden\" name=\"users[]\" value=\"{id}\" />"
+        ));
+        let strong = format!("<strong>{login}</strong>");
+        if !db.user_has_content(*id).await.unwrap_or(false) {
+            h.push_str(&format!(
+                "\t\t\t\t\t<input type=\"hidden\" name=\"delete_option[{id}]\" value=\"delete\" required />\n\t\t\t\t\t<p>\n\t\t\t\t\t{}\t\t\t\t\t</p>\n\t\t\t\t\t",
+                sprintf(
+                    &tr("%1$s (ID #%2$s): This user does not have any content."),
+                    &[&strong, &id.to_string()]
+                )
+            ));
+        } else {
+            // `wp_dropdown_users()` with `show_option_none`, `option_none_value` '' and `display_name_with_login`.
+            let mut select = format!(
+                "<select name='reassign_user[{id}]' id='reassign_user_{id}' class=''>\n\t<option value=''>{}</option>\n",
+                tr("Select a user")
+            );
+            for user in everyone.iter().filter(|u| !user_ids.contains(&u.id)) {
+                select.push_str(&format!(
+                    "\t<option value='{}'>{}</option>\n",
+                    user.id,
+                    esc_html(&sprintf(
+                        &ctx.site().trx("%1$s (%2$s)", "user dropdown"),
+                        &[&user.display_name, &user.user_login]
+                    ))
+                ));
+            }
+            select.push_str("</select>");
+            h.push_str(&format!(
+                "\t\t\t\t\t<fieldset>\n\t\t\t\t\t<legend>\n\t\t\t\t\t{legend}\t\t\t\t\t</legend>\n\n\t\t\t\t\t<ul>\n\t\t\t\t\t\t<li>\n\t\t\t\t\t\t\t<input type=\"radio\" id=\"delete_option_{id}\" name=\"delete_option[{id}]\" value=\"delete\" required />\n\t\t\t\t\t\t\t<label for=\"delete_option_{id}\">{delete}</label>\n\t\t\t\t\t\t</li>\n\t\t\t\t\t\t<li>\n\t\t\t\t\t\t\t<input type=\"radio\" id=\"reassign_option_{id}\" name=\"delete_option[{id}]\" value=\"reassign\" required />\n\t\t\t\t\t\t\t<label for=\"reassign_option_{id}\">{reassign}</label>\n\n\t\t\t\t\t\t\t<label for=\"reassign_user_{id}\" class=\"screen-reader-text\">{select_label}</label>\n\t\t\t\t\t\t\t{select}\t\t\t\t\t\t</li>\n\t\t\t\t\t</ul>\n\t\t\t\t\t</fieldset>\n\t\t\t\t\t",
+                legend = sprintf(
+                    &tr("%1$s (ID #%2$s): What should be done with the content owned by this user?"),
+                    &[&strong, &id.to_string()]
+                ),
+                delete = tr("Delete all content."),
+                reassign = tr("Attribute all content to another user."),
+                select_label = tr("Select a user to attribute the content to."),
+            ));
+        }
+        h.push_str("</li>\n");
+        go_delete += 1;
+    }
+    h.push_str("\t\t</ul>\n\n\t\t");
+    if go_delete > 0 {
+        h.push_str(&format!(
+            "\t\t\t<input type=\"hidden\" name=\"action\" value=\"dodelete\" />\n\t\t\t<p class=\"submit\"><input type=\"submit\" name=\"submit\" id=\"submit\" class=\"button button-primary\" value=\"{}\"  /></p>\n\t\t",
+            esc_attr(&tr("Confirm Deletion"))
+        ));
+    } else {
+        h.push_str(&format!(
+            "\n\t\t\t<p>{}</p>\n\n\t\t",
+            tr("There are no valid users selected for deletion.")
         ));
     }
-    h.push_str("</ul>\n");
-    let others: Vec<User> = ctx
-        .env
-        .db
-        .all_users()
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|u| !ids.contains(&u.id))
-        .collect();
-    let mut options = String::new();
-    for user in &others {
-        options.push_str(&format!(
-            "\n\t<option value='{}'>{} ({})</option>",
-            user.id,
-            esc_html(&user.display_name),
-            esc_html(&user.user_login)
-        ));
-    }
-    h.push_str(&format!(
-        "<fieldset><p><legend>{}</legend></p>\n<ul style=\"list-style:none;\">\n\t<li><input type=\"radio\" id=\"delete_option0\" name=\"delete_option\" value=\"delete\" checked=\"checked\" />\n\t<label for=\"delete_option0\">{}</label></li>\n\t<li><input type=\"radio\" id=\"delete_option1\" name=\"delete_option\" value=\"reassign\" />\n\t<label for=\"delete_option1\">{}</label>\n\t<label for=\"reassign_user\" class=\"screen-reader-text\">{}</label><select name='reassign_user' id='reassign_user'>{options}\n</select></li></ul></fieldset>\n",
-        if ids.len() > 1 { tr("What should be done with content owned by these users?") } else { tr("What should be done with content owned by this user?") },
-        tr("Delete all content."),
-        tr("Attribute all content to:"),
-        tr("Select a user")
-    ));
-    h.push_str("<input type=\"hidden\" name=\"action\" value=\"dodelete\" />\n");
-    h.push_str(&format!("<p class=\"submit\"><input type=\"submit\" name=\"submit\" id=\"submit\" class=\"button button-primary\" value=\"{}\"  /></p>\n</div>\n</form>\n", esc_attr(&tr("Confirm Deletion"))));
+    h.push_str("\t\t</div><!-- .wrap -->\n\t\t</form><!-- #updateusers -->\n\t\t\n");
     let screen = Screen {
         file: "users.php".into(),
         parent_file: "users.php".into(),

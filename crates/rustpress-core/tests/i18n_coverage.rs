@@ -39,10 +39,6 @@ const OWN_MESSAGES: &[&str] = &[
     "Your site does not need loopback requests",
     "RustPress does not contact WordPress.org to look up events.",
     "RustPress does not install, update or fetch anything from WordPress.org.",
-    // The confirmation form of `users.php?action=delete` is still the one of older releases (see PLAN.md).
-    "What should be done with content owned by these users?",
-    "What should be done with content owned by this user?",
-    "Attribute all content to:",
     // Only in `admin-network-<locale>.mo`, which WordPress does not load for network.php either.
     "You must define the %1$s constant as true in your %2$s file to allow creation of a Network.",
     // The notice of a classic PHP theme without a port, on the website and in the administration.

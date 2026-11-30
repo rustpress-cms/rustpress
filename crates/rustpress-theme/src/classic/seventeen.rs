@@ -2644,14 +2644,21 @@ async fn nav_menu_partial(ctx: &Ctx<'_>, args: &serde_json::Value) -> Result<Opt
         ""
     };
     nav.customize = ctx.q.customize.clone().filter(|p| p.menus_previewed());
-    let id = match nav.menu {
-        Some(id) => Some(id),
-        None => menu::menu_location(&ctx.mods, &location),
-    };
-    let Some(id) = id else {
-        return Ok(Some(String::new()));
-    };
-    let Some(mut found) = menu::load_menu(ctx.site, preview(ctx), id).await? else {
+    // `wp_nav_menu()`: the menu of the arguments, else the one of the location; without either the fallback.
+    let mut found = None;
+    for id in [nav.menu, menu::menu_location(&ctx.mods, &location)]
+        .into_iter()
+        .flatten()
+    {
+        found = menu::load_menu(ctx.site, preview(ctx), id).await?;
+        if found.is_some() {
+            break;
+        }
+    }
+    let Some(mut found) = found else {
+        if nav.fallback_cb == "wp_page_menu" {
+            return Ok(Some(menu::wp_page_menu(ctx.site, ctx.q, &nav).await?));
+        }
         return Ok(Some(String::new()));
     };
     let uri = ctx.request_uri();

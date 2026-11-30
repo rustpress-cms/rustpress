@@ -712,6 +712,27 @@ async fn pages(
         .filter_map(|i| i.trim().parse().ok())
         .collect();
     let sort = setting_str(settings, "sortby");
+    let list = list_pages(site, s.q, &exclude, &sort, 0, ("", "")).await?;
+    let list = list.trim_end_matches('\n').to_owned();
+    Ok(format!(
+        "{before}{}{}\n\t\t\t<ul>\n\t\t\t\t{list}\n\t\t\t</ul>\n\n\t\t\t</nav>{}",
+        heading(sidebar, &title),
+        nav_open(&title, &default_title),
+        sidebar.after_widget
+    ))
+}
+
+/// `wp_list_pages()` with `title_li` empty and `item_spacing` `preserve`: the `Walker_Page` items of the published
+/// pages without `exclude`, sorted by `sort` (`menu_order, post_title` when empty, `post_title`, `menu_order` or
+/// `ID`). `depth` limits the levels (0: all), `link` is `link_before` and `link_after`.
+pub(crate) async fn list_pages(
+    site: &Site,
+    q: &QueryResult,
+    exclude: &[u64],
+    sort: &str,
+    max_depth: usize,
+    link: (&str, &str),
+) -> Result<String> {
     let order_by = if sort == "ID" {
         OrderBy::Id
     } else {
@@ -731,10 +752,8 @@ async fn pages(
         all.sort_by_key(|p| p.menu_order);
     }
     all.retain(|p| !exclude.contains(&p.id));
-    let queried = match &s.q.queried {
-        Queried::Post(p) if s.q.flags.is_page || s.q.flags.is_posts_page => {
-            Some(p.as_ref().clone())
-        }
+    let queried = match &q.queried {
+        Queried::Post(p) if q.flags.is_page || q.flags.is_posts_page => Some(p.as_ref().clone()),
         _ => None,
     };
     // Ancestors of the current page and the page for posts.
@@ -756,6 +775,8 @@ async fn pages(
         queried: Option<&'a rustpress_db::Post>,
         ancestors: &'a [u64],
         page_for_posts: u64,
+        max_depth: usize,
+        link: (&'a str, &'a str),
     }
     fn walk<'a>(
         w: &'a Walk<'a>,
@@ -770,6 +791,8 @@ async fn pages(
                 queried,
                 ancestors,
                 page_for_posts,
+                max_depth,
+                link,
             } = *w;
             for page in all.iter().filter(|p| {
                 p.post_parent == parent
@@ -814,10 +837,12 @@ async fn pages(
                 };
                 let indent = "\t".repeat(depth);
                 out.push_str(&format!(
-                    "{indent}<li class=\"{css}\"><a href=\"{}\"{aria}>{title}</a>",
-                    esc_url(&site.permalink(page).await?)
+                    "{indent}<li class=\"{css}\"><a href=\"{}\"{aria}>{}{title}{}</a>",
+                    esc_url(&site.permalink(page).await?),
+                    link.0,
+                    link.1
                 ));
-                if has_children {
+                if has_children && (max_depth == 0 || max_depth > depth + 1) {
                     out.push_str(&format!("\n{indent}<ul class='children'>\n"));
                     walk(w, page.id, depth + 1, out).await?;
                     out.push_str(&format!("{indent}</ul>\n"));
@@ -835,19 +860,15 @@ async fn pages(
             queried: queried.as_ref(),
             ancestors: &ancestors,
             page_for_posts,
+            max_depth,
+            link,
         },
         0,
         0,
         &mut list,
     )
     .await?;
-    let list = list.trim_end_matches('\n').to_owned();
-    Ok(format!(
-        "{before}{}{}\n\t\t\t<ul>\n\t\t\t\t{list}\n\t\t\t</ul>\n\n\t\t\t</nav>{}",
-        heading(sidebar, &title),
-        nav_open(&title, &default_title),
-        sidebar.after_widget
-    ))
+    Ok(list)
 }
 
 /// `WP_Widget_Tag_Cloud::widget()` with the theme's arguments (one size, a list).
