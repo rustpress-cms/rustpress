@@ -229,12 +229,13 @@
 <section id="check">
   <div class="wrap">
     <h2>Läuft meine Seite?</h2>
-    <p class="intro">Vorher fragen: <code>rustpress check</code> liest mit der Konfiguration der Seite die WordPress-Dateien, das aktive Theme und die aktiven Plugins, sagt, was davon läuft, und ändert nichts.</p>
+    <p class="intro">Vorher fragen: <code>rustpress check</code> liest mit der Konfiguration der Seite die WordPress-Dateien, das aktive Theme und die aktiven Plugins, sagt, was davon läuft, durchsucht die Inhalte nach Shortcodes, Blöcken und Einbettungen, die nicht erscheinen würden, und ändert nichts.</p>
 <pre><code>$ rustpress check
 [ok  ] WordPress files 7.1.5: the release RustPress follows
 [ok  ] Theme twentytwentyfive: block theme, runs as it is
 [ok  ] Plugin wordpress-seo/wp-seo.php 28.8: native module
-[no  ] Plugin elementor/elementor.php 3.30.0: PHP plugin without a native module; RustPress ignores it</code></pre>
+[no  ] Plugin elementor/elementor.php 3.30.0: PHP plugin without a native module; RustPress ignores it
+[ok  ] Content: 214 post(s), template(s) and pattern(s) scanned</code></pre>
     <div class="grid steps" style="margin-top:20px">
       <div class="card">
         <h3>Läuft</h3>

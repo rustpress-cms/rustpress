@@ -2,7 +2,9 @@
 //!
 //! It reads the active theme and plugins from the database and looks at the theme's files: a block theme
 //! (`templates/index.html`, as `wp_is_block_theme()` checks) runs as it is, a classic theme only when it has a
-//! Rust port, and a plugin only when a native module stands in for it. Nothing is written.
+//! Rust port, and a plugin only when a native module stands in for it. Then it scans the content: blocks and
+//! shortcodes an active plugin or the theme registers in PHP that no native module renders, and embeds without a
+//! stored answer from their provider. Nothing is written.
 
 use std::fmt::Write;
 use std::path::Path;
@@ -105,6 +107,14 @@ const MISSING_BEHIND_THE_SCENES: &[(&str, &str)] = &[
     ),
 ];
 
+/// Multilingual plugins: the site's languages live in their own taxonomies, rewrite rules and filters.
+const MULTILINGUAL: &[&str] = &[
+    "polylang/polylang.php",
+    "polylang-pro/polylang.php",
+    "sitepress-multilingual-cms/sitepress.php",
+    "translatepress-multilingual/index.php",
+];
+
 /// Checks the theme, a child theme's parent and the active plugins of the site.
 pub async fn check(config: &Config) -> Result<Vec<Item>, String> {
     rustpress_plugins::register();
@@ -130,10 +140,12 @@ pub async fn check(config: &Config) -> Result<Vec<Item>, String> {
     };
     let mut items = Vec::new();
 
-    if config
-        .wp_config_path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .is_some_and(|text| is_multisite(&text))
+    let network_tables = db.has_table("blogs").await.unwrap_or(false);
+    if network_tables
+        || config
+            .wp_config_path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .is_some_and(|text| is_multisite(&text))
     {
         items.push(Item {
             what: "Multisite".into(),
@@ -171,10 +183,333 @@ pub async fn check(config: &Config) -> Result<Vec<Item>, String> {
         });
     }
     let plugins = config.wp_root.join("wp-content/plugins");
-    for file in files {
-        items.push(plugin_item(&plugins, &file));
+    for file in &files {
+        items.push(plugin_item(&plugins, file));
     }
+
+    let mut owners = Vec::new();
+    for file in &files {
+        let path = plugins.join(file);
+        let root = match file.split_once('/') {
+            Some((dir, _)) => plugins.join(dir),
+            None => path,
+        };
+        owners.push(Owner::scan(format!("plugin {file}"), &root));
+    }
+    for slug in [&template, &stylesheet] {
+        if !slug.is_empty() && !owners.iter().any(|o| o.name == format!("theme {slug}")) {
+            owners.push(Owner::scan(format!("theme {slug}"), &themes.join(slug)));
+        }
+    }
+    items.extend(content_items(&db, config, &owners).await);
     Ok(items)
+}
+
+/// What an active plugin or the theme registers in its PHP: `add_shortcode()` tags and block names (`block.json`
+/// files and `register_block_type()` with a literal name).
+#[derive(Debug, Default)]
+struct Owner {
+    name: String,
+    shortcodes: Vec<String>,
+    blocks: Vec<String>,
+}
+
+impl Owner {
+    fn scan(name: String, root: &Path) -> Self {
+        let mut owner = Self {
+            name,
+            ..Self::default()
+        };
+        let mut files = Vec::new();
+        source_files(root, 0, &mut files);
+        for path in files {
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            if path.file_name().is_some_and(|n| n == "block.json") {
+                if let Some(name) = serde_json::from_str::<serde_json::Value>(&text)
+                    .ok()
+                    .and_then(|v| v.get("name").and_then(|n| n.as_str()).map(str::to_owned))
+                {
+                    owner.blocks.push(name);
+                }
+                continue;
+            }
+            owner.add_registrations(&text);
+        }
+        owner.shortcodes.sort();
+        owner.shortcodes.dedup();
+        owner.blocks.sort();
+        owner.blocks.dedup();
+        owner
+    }
+
+    fn add_registrations(&mut self, php: &str) {
+        static SHORTCODE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        static BLOCK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let shortcode = SHORTCODE.get_or_init(|| {
+            regex::Regex::new(r#"add_shortcode\s*\(\s*['"]([^'"\s\[\]<>&/=]+)['"]"#)
+                .expect("valid regex")
+        });
+        let block = BLOCK.get_or_init(|| {
+            regex::Regex::new(r#"register_block_type\s*\(\s*['"]([a-z0-9-]+/[a-z0-9-]+)['"]"#)
+                .expect("valid regex")
+        });
+        self.shortcodes
+            .extend(shortcode.captures_iter(php).map(|c| c[1].to_owned()));
+        self.blocks
+            .extend(block.captures_iter(php).map(|c| c[1].to_owned()));
+    }
+}
+
+/// The PHP files and `block.json` files under `path` (or `path` itself), without dependencies and build tools.
+fn source_files(path: &Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
+    if path.is_file() {
+        let wanted = path.extension().is_some_and(|e| e == "php")
+            || path.file_name().is_some_and(|n| n == "block.json");
+        if wanted && std::fs::metadata(path).is_ok_and(|m| m.len() < 2 << 20) {
+            out.push(path.to_owned());
+        }
+        return;
+    }
+    if depth > 8 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return;
+    };
+    let mut entries: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for entry in entries {
+        let skip = entry.file_name().is_some_and(|n| {
+            n == "node_modules" || n == "tests" || n == ".git" || n == "languages"
+        });
+        if !skip {
+            source_files(&entry, depth + 1, out);
+        }
+    }
+}
+
+/// Uses of a block or shortcode in the content, and in how many posts.
+#[derive(Debug, Default)]
+struct Uses {
+    times: usize,
+    posts: usize,
+    /// A block with no saved HTML: only its PHP callback would draw it.
+    dynamic: bool,
+}
+
+/// The content scan: what an active plugin or the theme registers and no native module renders, and embeds without
+/// a stored answer.
+async fn content_items(db: &rustpress_db::Db, config: &Config, owners: &[Owner]) -> Vec<Item> {
+    let posts = match db.posts_to_scan().await {
+        Ok(posts) => posts,
+        Err(e) => {
+            return vec![Item {
+                what: "Content".into(),
+                support: Support::Note,
+                detail: format!("could not be read: {e}"),
+            }];
+        }
+    };
+    // What RustPress itself renders: the core shortcodes and those and the blocks of the active native modules.
+    let (rendered_shortcodes, rendered_blocks) =
+        match rustpress_core::Site::load_at(db.clone(), &config.wp_root).await {
+            Ok(site) => (
+                site.shortcode_tags()
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>(),
+                site.plugins.block_names(),
+            ),
+            Err(_) => (
+                rustpress_core::shortcodes::CORE_TAGS
+                    .iter()
+                    .map(|t| (*t).to_owned())
+                    .collect(),
+                Vec::new(),
+            ),
+        };
+    let shortcodes: Vec<(&str, &str)> = owners
+        .iter()
+        .flat_map(|o| {
+            o.shortcodes
+                .iter()
+                .map(move |t| (t.as_str(), o.name.as_str()))
+        })
+        .filter(|(t, _)| !rendered_shortcodes.iter().any(|r| r == t))
+        .collect();
+    let blocks: Vec<(&str, &str)> = owners
+        .iter()
+        .flat_map(|o| o.blocks.iter().map(move |b| (b.as_str(), o.name.as_str())))
+        .filter(|(b, _)| !b.starts_with("core/") && !rendered_blocks.iter().any(|r| r == b))
+        .collect();
+    let tags: Vec<&str> = shortcodes.iter().map(|(t, _)| *t).collect();
+
+    let caches = db.oembed_cache_counts().await.unwrap_or_default();
+    let mut shortcode_uses: std::collections::BTreeMap<&str, Uses> = Default::default();
+    let mut block_uses: std::collections::BTreeMap<&str, Uses> = Default::default();
+    let (mut embeds, mut embed_posts) = (0, 0);
+    for post in &posts {
+        for tag in rustpress_core::shortcodes::tags_in(&post.content, &tags) {
+            let uses = shortcode_uses.entry(tag).or_default();
+            uses.posts += 1;
+            uses.times += count_shortcode(&post.content, tag);
+        }
+        if post.content.contains("<!-- wp:") {
+            let mut seen = Vec::new();
+            count_blocks(
+                &rustpress_blocks::parser::parse_blocks(&post.content),
+                &blocks,
+                &mut block_uses,
+                &mut seen,
+            );
+        }
+        if !matches!(
+            post.post_type.as_str(),
+            "wp_block" | "wp_template" | "wp_template_part" | "wp_navigation"
+        ) {
+            let missing = embed_urls(&post.content)
+                .len()
+                .saturating_sub(caches.get(&post.id).copied().unwrap_or(0));
+            if missing > 0 {
+                embeds += missing;
+                embed_posts += 1;
+            }
+        }
+    }
+
+    let mut items = Vec::new();
+    for (tag, uses) in &shortcode_uses {
+        let owner = shortcodes
+            .iter()
+            .find(|(t, _)| t == tag)
+            .map_or("", |(_, o)| *o);
+        items.push(Item {
+            what: format!("Shortcode [{tag}]"),
+            support: Support::No,
+            detail: format!(
+                "used {} time(s) in {} post(s), registered by {owner} and not rendered by RustPress; the visitor sees the shortcode as text",
+                uses.times, uses.posts
+            ),
+        });
+    }
+    for (name, uses) in &block_uses {
+        let owner = blocks
+            .iter()
+            .find(|(b, _)| b == name)
+            .map_or("", |(_, o)| *o);
+        let (support, effect) = if uses.dynamic {
+            (Support::No, "it renders nothing")
+        } else {
+            (
+                Support::Note,
+                "its saved HTML is shown, without the plugin's styles and scripts",
+            )
+        };
+        items.push(Item {
+            what: format!("Block {name}"),
+            support,
+            detail: format!(
+                "used {} time(s) in {} post(s), registered by {owner} and not rendered by RustPress; {effect}",
+                uses.times, uses.posts
+            ),
+        });
+    }
+    if embeds > 0 {
+        items.push(Item {
+            what: "Embeds".into(),
+            support: Support::Note,
+            detail: format!(
+                "{embeds} embed(s) in {embed_posts} post(s) have no stored answer from their provider; RustPress shows the address as a link where WordPress would ask the provider (view these posts once in WordPress to fill the cache)"
+            ),
+        });
+    }
+    items.push(Item {
+        what: "Content".into(),
+        support: Support::Yes,
+        detail: format!(
+            "{} post(s), template(s) and pattern(s) scanned",
+            posts.len()
+        ),
+    });
+    items
+}
+
+/// How often `[tag` opens a shortcode in `content` (`[[tag]]`, the escaped form, included).
+fn count_shortcode(content: &str, tag: &str) -> usize {
+    let open = format!("[{tag}");
+    content
+        .match_indices(&open)
+        .filter(|(at, _)| {
+            content[at + open.len()..]
+                .chars()
+                .next()
+                .is_some_and(|c| matches!(c, ' ' | ']' | '/' | '\t' | '\n' | '\r'))
+        })
+        .count()
+}
+
+fn count_blocks<'a>(
+    found: &[rustpress_blocks::parser::Block],
+    wanted: &[(&'a str, &str)],
+    uses: &mut std::collections::BTreeMap<&'a str, Uses>,
+    seen: &mut Vec<&'a str>,
+) {
+    for block in found {
+        if let Some((name, _)) = block
+            .name
+            .as_deref()
+            .and_then(|n| wanted.iter().find(|(w, _)| *w == n))
+        {
+            let entry = uses.entry(name).or_default();
+            entry.times += 1;
+            if !seen.contains(name) {
+                seen.push(name);
+                entry.posts += 1;
+            }
+            if block.inner_html.trim().is_empty() && block.inner_blocks.is_empty() {
+                entry.dynamic = true;
+            }
+        }
+        count_blocks(&block.inner_blocks, wanted, uses, seen);
+    }
+}
+
+/// The distinct addresses `WP_Embed::autoembed()` would embed: alone on a line or in a paragraph (which covers the
+/// embed block's wrapper), plus `[embed]` shortcodes.
+fn embed_urls(content: &str) -> Vec<String> {
+    static LINE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static PARAGRAPH: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static SHORTCODE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    if !content.contains("http") {
+        return Vec::new();
+    }
+    let line = LINE.get_or_init(|| {
+        regex::Regex::new(
+            r#"(?im)^[\t\x0B\x0C\r ]*(https?://[^\t\n\x0B\x0C\r <>"]+)[\t\x0B\x0C\r ]*$"#,
+        )
+        .expect("valid regex")
+    });
+    let paragraph = PARAGRAPH.get_or_init(|| {
+        regex::Regex::new(
+            r#"(?i)<p(?: [^>]*)?>[\t\n\x0B\x0C\r ]*(https?://[^\t\n\x0B\x0C\r <>"]+)[\t\n\x0B\x0C\r ]*</p>"#,
+        )
+        .expect("valid regex")
+    });
+    let shortcode = SHORTCODE.get_or_init(|| {
+        regex::Regex::new(r"\[embed[^\]]*\]([^\[]+)\[/embed\]").expect("valid regex")
+    });
+    let mut urls: Vec<String> = Vec::new();
+    for re in [line, paragraph, shortcode] {
+        for c in re.captures_iter(content) {
+            let url = c[1].trim().replace("&amp;", "&");
+            if !urls.contains(&url) {
+                urls.push(url);
+            }
+        }
+    }
+    urls
 }
 
 /// The WordPress files against the release RustPress follows, and the database against the files: RustPress serves
@@ -300,6 +635,13 @@ fn plugin_item(plugins: &Path, file: &str) -> Item {
                 support: Support::Yes,
                 detail: "native module".into(),
             },
+        };
+    }
+    if MULTILINGUAL.contains(&file) {
+        return Item {
+            what,
+            support: Support::No,
+            detail: "multilingual plugin without a native module; RustPress serves one language, without the language addresses, switchers and translated links".into(),
         };
     }
     if let Some((_, why)) = NOT_NEEDED.iter().find(|(f, _)| *f == file) {
@@ -495,5 +837,49 @@ mod tests {
             !runs && text.contains("[no  ] Plugin b: no module") && text.contains("1 part(s)"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn registrations_are_found_in_php() {
+        let mut owner = Owner::default();
+        owner.add_registrations(
+            "add_shortcode( 'one', 'f' );\nadd_shortcode(\"two-2\",[$this,'x']);\nadd_shortcode( $tag, 'g' );\nregister_block_type( 'acme/box', [] );\nregister_block_type( __DIR__ . '/build' );",
+        );
+        assert_eq!(owner.shortcodes, ["one", "two-2"]);
+        assert_eq!(owner.blocks, ["acme/box"]);
+    }
+
+    #[test]
+    fn shortcodes_are_counted_by_name() {
+        assert_eq!(
+            count_shortcode("[one] [one a=1][/one] [ones] [one/]", "one"),
+            3
+        );
+    }
+
+    #[test]
+    fn embed_addresses_are_found_as_autoembed_finds_them() {
+        let content = "Text https://example.com/inline\nhttps://youtu.be/a\n<p>https://vimeo.com/1</p>\n<!-- wp:embed {\"url\":\"https://youtu.be/a\"} -->\n<figure><div class=\"wp-block-embed__wrapper\">\nhttps://youtu.be/a\n</div></figure>\n[embed]https://x.test/?a=1&amp;b=2[/embed]";
+        assert_eq!(
+            embed_urls(content),
+            [
+                "https://youtu.be/a",
+                "https://vimeo.com/1",
+                "https://x.test/?a=1&b=2"
+            ]
+        );
+    }
+
+    #[test]
+    fn dynamic_blocks_are_told_apart() {
+        let blocks = rustpress_blocks::parser::parse_blocks(
+            "<!-- wp:acme/dyn /--><!-- wp:group --><div><!-- wp:acme/box --><p>x</p><!-- /wp:acme/box --></div><!-- /wp:group --><!-- wp:acme/box --><p>y</p><!-- /wp:acme/box -->",
+        );
+        let wanted = [("acme/dyn", "plugin acme"), ("acme/box", "plugin acme")];
+        let mut uses = std::collections::BTreeMap::new();
+        count_blocks(&blocks, &wanted, &mut uses, &mut Vec::new());
+        assert!(uses["acme/dyn"].dynamic);
+        assert!(!uses["acme/box"].dynamic);
+        assert_eq!((uses["acme/box"].times, uses["acme/box"].posts), (2, 1));
     }
 }

@@ -1860,3 +1860,28 @@ The last run compared 833 URLs: 571 identical, 13 with known differences, 249 wi
 (`compat/reports/theme-unit-test.md`). Almost all of those come from the sidebar on every page: the RSS block without
 a network and the order of ties in term lists. The rest is the encoded address, one inlined stylesheet and the
 headers `php -S` sends for static files. PLAN.md lists them.
+
+## `rustpress check` scans the content (2026-11-30)
+
+Item 4 of the plan of 2026-11-30. Besides the files, the theme and the plugins, `rustpress check` now reads the
+content a visitor can reach (published, scheduled and private posts of every type that holds blocks or shortcodes,
+synced patterns, templates and navigation menus):
+
+- **Shortcodes and blocks without a renderer.** WordPress shows an unregistered shortcode as text and an
+  unregistered block as its saved HTML, so only what an active plugin or the theme registers matters. The check reads
+  their PHP files (`add_shortcode()` with a literal tag, `register_block_type()` with a literal name) and their
+  `block.json` files, takes away what RustPress renders (the core shortcodes, the shortcodes and blocks of the active
+  native modules) and counts the rest in the content. A shortcode shows as text (`no`); a block without saved HTML
+  renders nothing (`no`), one with saved HTML loses the plugin's styles and scripts (`note`). Tags and names built at
+  run time are not found.
+- **Embeds without a stored answer.** RustPress serves embeds from WordPress's oEmbed cache only. The check counts the
+  distinct addresses `WP_Embed::autoembed()` would embed (alone on a line, alone in a paragraph, `[embed]`) per post
+  and compares them with the `_oembed_<md5>` rows of the post (a cached failure counts as an answer). The key of a row
+  depends on the theme's content width, so the count is an estimate per post, not per address.
+- **Multisite** is also recognized by a `<prefix>blogs` table, not only by `wp-config.php`.
+- **Multilingual plugins** (Polylang, Polylang Pro, WPML, TranslatePress) say what is lost: the language addresses,
+  switchers and translated links.
+
+Checked against the Theme Unit Test site with a test plugin that registers a shortcode, a dynamic and a static block,
+and a post that uses them and a YouTube address without a cache (removed afterwards).
+

@@ -25,6 +25,10 @@ All notable changes to RustPress. Each release names the WordPress release it fo
   `comment-page-N`, `page/N` or `trackback`, the channel link of a comment feed of a missing page, and the latest posts block with a category saved by old
   versions of the editor.
 
+- **`rustpress check` scans the content:** it lists shortcodes and blocks that an active plugin or the theme registers
+  and RustPress does not render (with how often they are used), embeds without a stored answer from their provider, a
+  Multisite network by its tables, and multilingual plugins such as Polylang and WPML with what is lost.
+
 ## 0.5.0 (2026-11-29)
 
 Follows WordPress 7.1.5.

@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with `rustpress check`. With the same configuration as the server (the `RUSTPRESS_*` variables or the TOML file), it reads the WordPress files, the database, the active theme and the plugins, and says what runs and what does not. It changes nothing.
+Start with `rustpress check`. With the same configuration as the server (the `RUSTPRESS_*` variables or the TOML file), it reads the WordPress files, the database, the active theme and the plugins, scans the content for shortcodes, blocks and embeds that would not show, and says what runs and what does not. It changes nothing.
 
 For more detail in the server's log, set `RUST_LOG=debug` (or `RUST_LOG=rustpress_server=debug` for the server alone). Under CGI, the details go to the web server's error log and to `rustpress-error.log` next to the program.
 
