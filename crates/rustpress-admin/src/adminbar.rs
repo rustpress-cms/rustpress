@@ -283,6 +283,15 @@ fn brand_style() -> String {
     }
 }
 
+/// `wp_admin_bar_my_account_menu()`: the login follows the display name when the two differ.
+fn username_span(user: &CurrentUser) -> String {
+    if user.display_name == user.login {
+        String::new()
+    } else {
+        format!("<span class='username'>{}</span>", esc_html(&user.login))
+    }
+}
+
 pub fn render_admin(site: &Site, user: &CurrentUser, ctx: &BarContext) -> String {
     let tr = |s: &str| site.tr(s);
     let admin = |path: &str| esc_url(&site.site_url(&format!("wp-admin/{path}")));
@@ -471,9 +480,10 @@ pub fn render_admin(site: &Site, user: &CurrentUser, ctx: &BarContext) -> String
         &link(
             &profile,
             &format!(
-                "{}<span class='display-name'>{}</span><span class='display-name edit-profile'>{}</span>",
+                "{}<span class='display-name'>{}</span>{}<span class='display-name edit-profile'>{}</span>",
                 avatar(site, &user.email, 64),
                 esc_html(&user.display_name),
+                username_span(user),
                 tr("Edit Profile")
             ),
             false,
@@ -800,9 +810,10 @@ pub fn render_front(site: &Site, user: &CurrentUser, ctx: &FrontContext) -> Stri
         &link(
             &profile,
             &format!(
-                "{}<span class='display-name'>{}</span><span class='display-name edit-profile'>{}</span>",
+                "{}<span class='display-name'>{}</span>{}<span class='display-name edit-profile'>{}</span>",
                 avatar(site, &user.email, 64),
                 esc_html(&user.display_name),
+                username_span(user),
                 tr("Edit Profile")
             ),
             false,

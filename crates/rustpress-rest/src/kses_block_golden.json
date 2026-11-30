@@ -1,0 +1,26 @@
+[
+ {
+  "input": "<!-- wp:image {\"id\":5,\"sizeSlug\":\"large\"} -->\n<figure class=\"wp-block-image size-large\"><img src=\"https://s.w.org/a.jpg\" alt=\"\"  /></figure>\n<!-- /wp:image -->",
+  "expected": "<!-- wp:image {\"id\":5,\"sizeSlug\":\"large\"} -->\n<figure class=\"wp-block-image size-large\"><img src=\"https://s.w.org/a.jpg\" alt=\"\" /></figure>\n<!-- /wp:image -->"
+ },
+ {
+  "input": "<!-- wp:paragraph {\"placeholder\":\"<b>x</b><script>y</script>\"} -->\n<p onclick=\"z\">Hi &amp; <script>alert(1)</script> there <br  /></p>\n<!-- /wp:paragraph -->",
+  "expected": "&lt;!-- wp:paragraph {&quot;placeholder&quot;:&quot;<b>x</b>y\"} --&gt;\n<p>Hi &amp; alert(1) there <br /></p>\n<!-- /wp:paragraph -->"
+ },
+ {
+  "input": "<!-- wp:spacer {\"height\":\"50px\"}  /-->\n<!-- wp:separator --->\n<hr class=\"wp-block-separator\"/>\n<!-- /wp:separator -->",
+  "expected": "<!-- wp:spacer {\"height\":\"50px\"} /-->\n<!-- wp:separator -->\n<hr class=\"wp-block-separator\" />\n<!-- /wp:separator -->"
+ },
+ {
+  "input": "<!-- wp:template-part {\"slug\":\"header\",\"tagName\":\"script\"} /--><!-- wp:template-part {\"slug\":\"f\",\"tagName\":\"footer\"} /-->",
+  "expected": "<!-- wp:template-part {\"slug\":\"header\",\"tagName\":\"\"} /--><!-- wp:template-part {\"slug\":\"f\",\"tagName\":\"footer\"} /-->"
+ },
+ {
+  "input": "<!-- wp:group {\"style\":{\"spacing\":{\"padding\":\"var:preset|spacing|50\"}},\"<i>k</i>\":\"v\",\"z\":1} -->\n<div class=\"wp-block-group\" style=\"padding: 1px\"><!-- wp:heading -->\n<h2 class=\"wp-block-heading\">A &nbsp; B &#8217; &foo;</h2>\n<!-- /wp:heading --></div>\n<!-- /wp:group -->",
+  "expected": "&lt;!-- wp:group {&quot;style&quot;:{&quot;spacing&quot;:{&quot;padding&quot;:&quot;var:preset|spacing|50&quot;}},&quot;<i>k</i>\":\"v\",\"z\":1} --&gt;\n<div class=\"wp-block-group\" style=\"padding: 1px\"><!-- wp:heading -->\n<h2 class=\"wp-block-heading\">A &nbsp; B &#8217; &amp;foo;</h2>\n<!-- /wp:heading --></div>\n<!-- /wp:group -->"
+ },
+ {
+  "input": "<p>a < b and c > d</p><iframe src=\"x\"></iframe><input type=\"text\"  />",
+  "expected": "<p>a <b> d</p>"
+ }
+]

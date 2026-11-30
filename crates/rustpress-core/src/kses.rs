@@ -149,6 +149,11 @@ impl Allowed {
     fn attributes(&self, element: &str) -> Option<&Vec<&'static str>> {
         self.tags.get(element.to_lowercase().as_str())
     }
+
+    /// `isset( $allowed_html[ $tag ] )`: the tag as written, without lowering its case.
+    pub fn allows_tag(&self, tag: &str) -> bool {
+        self.tags.contains_key(tag)
+    }
 }
 
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
@@ -701,6 +706,17 @@ fn kses_inner(content: &str, allowed: &Allowed) -> String {
 /// `wp_kses( $content, $allowed )`.
 pub fn kses(content: &str, allowed: &Allowed) -> String {
     kses_inner(content, allowed)
+}
+
+/// `wp_kses_post()` with the `pre_kses` filter `wp_pre_kses_block_attributes()`: `filter_blocks` is
+/// `filter_block_content()`, which runs after `wp_pre_kses_less_than()` and before the tags are split.
+pub fn kses_post_with_blocks(content: &str, filter_blocks: &dyn Fn(&str) -> String) -> String {
+    static POST: OnceLock<Allowed> = OnceLock::new();
+    let content = no_null(content, false);
+    let content = normalize_entities(&content);
+    let content = pre_kses_less_than(&content);
+    let content = filter_blocks(&content);
+    split(&content, POST.get_or_init(Allowed::post))
 }
 
 /// `wp_kses_post()`: what post content may contain.

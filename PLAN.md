@@ -114,8 +114,8 @@ is done; see HISTORY.md.
    except the differences listed under Website).
 4. ~~`rustpress check` scans the content~~ (done: shortcodes and blocks an active plugin or the theme registers in
    PHP and no module renders, embeds without a stored answer, Multisite by its tables, multilingual plugins).
-5. Small visible differences: the `wp_page_menu()` fallback, the delete form of `users.php`, the double space in
-   remote patterns.
+5. ~~Small visible differences~~ (done: the `wp_page_menu()` fallback, the delete form of `users.php`, the
+   double space in remote patterns, which was the missing `wp_kses_post()` of the pattern directory).
 6. Cleanup: `let _ =` that hide errors, duplicate helpers, the second kses in `core/plugins.rs`.
 7. Launch evidence: a compat run with the release build, the URL counts of README and PLAN, the speed section, the
    plugin table.
@@ -170,8 +170,6 @@ port requests ask for.
 - JavaScript translations on the front end (Interactivity texts), hot reload of language packs, variants such as
   `de_DE_formal`, a command `rustpress i18n install <locale>`.
 - Screens of a translated site: `dev/nav-menus-compare.py` still compares from the `body` on.
-- `users.php?action=delete` still shows the confirmation form of older releases (one choice for all users, not one per
-  user with `%1$s (ID #%2$s): ...`); its three texts are listed in `OWN_MESSAGES` of `i18n_coverage.rs` until it is ported.
 - Not equal on the copy of the real site: `credits.php` (what `wp_credits()` gets from api.wordpress.org depends on the
   language, the bake is the English answer), `plugin-install.php` (the plugin directory of RustPress in place of api.wordpress.org), the tests of
   `site-health.php` that are about PHP (RustPress has none) and the `Info` tab, which reports its own environment.
@@ -189,7 +187,6 @@ port requests ask for.
     differ in the exports. A classic theme other than Twenty Seventeen is not rendered at all.
   - The pages the menus create in the Customizer (`nav_menus_created_posts`, `make_auto_draft_status_previewable()`).
   - The headers of the preview on what a native plugin answers by itself.
-- Menus: a location whose menu is gone. WordPress prints the fallback `wp_page_menu()`; RustPress prints no navigation.
 - Widgets: what the RSS widget prints (front and `rendered`; it needs `fetch_feed()`), the video widget with an address
   that `wp_oembed_get()` would ask a provider or the site itself about (RustPress prints nothing, as WordPress does for an
   address without a provider), the feed check of `wp_widget_rss_process()`, the old format of `wp_convert_widget_settings()`, `alt_option_name`,
@@ -197,8 +194,6 @@ port requests ask for.
 - The preview of a widget (`widget-types/<id>/render`): its head lacks the styles of all blocks, which `wp_head()` prints when
   no page was rendered before it. `dev/widgets-compare.py` compares it from the `body` on.
 - `parse-media-shortcode` with a preview (the scripts of `wp-mediaelement`/`wp-playlist`).
-- `wp/v2/block-patterns/patterns`: four remote patterns keep a second space before `/>` that the reference does not have
-  (cause not looked at; seen in `dev/rest-sweep.py`).
 
 **Native plugins**
 - Complianz, next: sending data requests (the REST route `datarequests` with its rate limits in transients, the

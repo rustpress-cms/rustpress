@@ -1030,6 +1030,43 @@ pub(crate) fn hash_nav_menu_args(args: &rustpress_phpser::Value) -> String {
     )
 }
 
+/// `wp_page_menu( (array) $args )` as `wp_nav_menu()` calls it as its `fallback_cb` when no menu is found: the
+/// published pages by `menu_order, post_title` in a list, in the container of the arguments (`div` when there is
+/// none), with `menu_id` and `menu_class` on the container. `item_spacing` is `preserve`.
+pub async fn wp_page_menu(site: &Site, q: &QueryResult, args: &NavArgs) -> Result<String> {
+    let list = super::widgets::list_pages(
+        site,
+        q,
+        &[],
+        "",
+        args.depth,
+        (&args.link_before, &args.link_after),
+    )
+    .await?;
+    // `sanitize_text_field()` leaves the tag names the themes pass as they are.
+    let container = match &args.container {
+        Some((tag, _)) if !tag.trim().is_empty() => tag.trim().to_owned(),
+        _ => "div".to_owned(),
+    };
+    let mut menu = list;
+    if !menu.is_empty() {
+        // `wp_nav_menu()` does not set `before` and `after`.
+        menu = if container != "ul" {
+            format!("<ul>\n{menu}</ul>")
+        } else {
+            menu
+        };
+    }
+    let mut attrs = String::new();
+    if !args.menu_id.is_empty() {
+        attrs.push_str(&format!(" id=\"{}\"", esc_attr(&args.menu_id)));
+    }
+    if !args.menu_class.is_empty() {
+        attrs.push_str(&format!(" class=\"{}\"", esc_attr(&args.menu_class)));
+    }
+    Ok(format!("<{container}{attrs}>{menu}</{container}>\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

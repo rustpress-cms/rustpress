@@ -1885,3 +1885,36 @@ synced patterns, templates and navigation menus):
 Checked against the Theme Unit Test site with a test plugin that registers a shortcode, a dynamic and a static block,
 and a post that uses them and a YouTube address without a cache (removed afterwards).
 
+## Small visible differences (2026-11-30)
+
+Item 5 of the plan of 2026-11-30.
+
+- **Remote patterns.** Four patterns of the pattern directory kept a second space before `/>`. The cause:
+  `WP_REST_Pattern_Directory_Controller::prepare_item_for_response()` cleans `pattern_content` with
+  `wp_kses_post()`, which writes every tag again, and RustPress only normalized the entities. `filter_block_content()`
+  now runs inside a full `wp_kses_post()` (`kses_post_with_blocks()`: `wp_kses_no_null()`,
+  `wp_kses_normalize_entities()`, `wp_pre_kses_less_than()`, then `wp_pre_kses_block_attributes()` with each string of
+  the block attributes and each key through `wp_kses_post()`, a changed key moving to the end, the `tagName` of a
+  template part checked against the allowed tags, and comments ending in `--->` fixed, then `wp_kses_split()`). Six
+  cases are compared with the output of WordPress 7.1.5 (`kses_block_golden.json`), including the PHP quirk that an
+  attribute holding `<b>` turns the block comment into text.
+- **Delete Users.** `users.php?action=delete` is the form of WordPress 7.1.5: per user either a hidden `delete` (no
+  posts and no links: `user_has_content()`) or a fieldset with "Delete all content." and "Attribute all content to
+  another user." and a `wp_dropdown_users()` without the users being deleted; the current user is listed with "The
+  current user will not be deleted."; the error notice of `&error=true`; "There are no valid users selected for
+  deletion." `dodelete` reads `delete_option[ID]` and `reassign_user[ID]`, redirects to the form with `error=true` when
+  no option was sent, and to the relative `users.php?delete_count=N&update=...` with `err_admin_del` or
+  `err_missing_reassign`; the list prints "User deleted.", "Other users have been deleted." and "Other user roles have
+  been changed." as WordPress does. `remove` and `doremove` end with "You cannot remove users." (single site).
+  Compared with the reference after `admin_norm.py`: identical for several users with and without content, one user,
+  the current user alone, the error, and the messages; the redirects are the same.
+- **Arrays in query strings.** `remove_query_arg()` and `add_query_arg()` parse the query as `parse_str()` does and
+  write arrays back with their indexes (`users%5B0%5D=3&users%5B1%5D=4`), as `build_query()` does; before, repeated
+  `users[]` collapsed into the last one (the `_wp_http_referer` of the delete form).
+- **Toolbar.** "My Account" shows `<span class='username'>` with the login when the display name differs from it.
+- **`wp_page_menu()`.** `wp_nav_menu()` of a location whose menu is gone falls back to `wp_page_menu()` (in the
+  Customizer's partial of Twenty Seventeen; the theme's own templates ask `has_nav_menu()` first), and a `menu`
+  argument that is gone falls back to the menu of the location. `wp_list_pages()` of the pages widget is shared
+  (`list_pages()`, now with `depth`, `link_before` and `link_after`); the wrapper was compared with the output of
+  `wp_page_menu()` in the reference.
+
