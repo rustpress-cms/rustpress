@@ -105,9 +105,9 @@ The reference stack, the tools and the working rules are in [AGENTS.md](AGENTS.m
 **Next, before the public launch (plan of 2026-11-30)**, in this order. The plan of 2026-11-29 (guard rails, the
 site address, block bindings, a tested quick start, bound SQL parameters, documentation, the administration's speed)
 is done; see HISTORY.md.
-1. An honest `cargo test`: ~~the tests that need the reference are `#[ignore]`d instead of passing silently~~ (done;
-   `dev/test.sh` and CI's job `golden` run them with `--include-ignored`); still open: recorded goldens for the
-   layers that need no database (blocks, theme.json, formatting), so that a plain `cargo test` checks them.
+1. ~~An honest `cargo test`~~ (done: the tests that need the reference are `#[ignore]`d instead of passing silently;
+   recorded goldens of the formatting functions, `parse_url()`, the block parser and serializer and the style engine
+   run without it).
 2. Embeds from WordPress's stored oEmbed cache (`_oembed_<md5>` post meta, `oembed_cache` posts).
 3. A compat run with the Theme Unit Test data (separate database).
 4. `rustpress check` scans the content: blocks and shortcodes without an owner, embeds without a cache, Multisite,

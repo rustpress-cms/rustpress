@@ -103,12 +103,17 @@ fn is_entity_at(s: &str) -> bool {
         && inner.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-/// `_wp_specialchars( $text, ENT_QUOTES )` without double encoding.
+/// `_wp_specialchars( $text, ENT_QUOTES )` without double encoding: `wp_kses_normalize_entities()`, then
+/// `htmlspecialchars()`, which leaves the references alone except `&apos;` (not an HTML 4.01 entity).
 pub fn esc_html(text: &str) -> String {
+    if !text.contains(['&', '<', '>', '"', '\'']) {
+        return text.to_owned();
+    }
+    let text = crate::kses::normalize_entities(text);
     let mut out = String::with_capacity(text.len() + 8);
     for (i, c) in text.char_indices() {
         match c {
-            '&' if is_entity_at(&text[i..]) => out.push('&'),
+            '&' if is_entity_at(&text[i..]) && !text[i..].starts_with("&apos;") => out.push('&'),
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
@@ -125,7 +130,7 @@ pub fn esc_attr(text: &str) -> String {
     esc_html(text)
 }
 
-/// `esc_url()` for http(s), mailto, tel and relative URLs. Other schemes yield `""`.
+/// `esc_url()`: an address with a scheme that `wp_allowed_protocols()` does not list yields `""`.
 pub fn esc_url(url: &str) -> String {
     esc_url_context(url, true)
 }
@@ -147,12 +152,30 @@ fn is_php_file(url: &str) -> bool {
             .is_some_and(|s| s.eq_ignore_ascii_case(".php"))
 }
 
+/// `wp_allowed_protocols()`.
+pub const ALLOWED_PROTOCOLS: &[&str] = &[
+    "http", "https", "ftp", "ftps", "mailto", "news", "irc", "irc6", "ircs", "gopher", "nntp",
+    "feed", "telnet", "mms", "rtsp", "sms", "svn", "tel", "fax", "xmpp", "webcal", "urn",
+];
+
+/// PHP's `str_replace( $search, $replace, $subject )` for one search string: an empty search changes nothing.
+fn str_replace(subject: &str, search: &str, replace: &str) -> String {
+    if search.is_empty() {
+        subject.to_owned()
+    } else {
+        subject.replace(search, replace)
+    }
+}
+
+/// `esc_url( $url, null, $_context )` with the protocols of `wp_allowed_protocols()`.
 fn esc_url_context(url: &str, display: bool) -> String {
-    let url = url.trim_start().replace(' ', "%20");
     if url.is_empty() {
         return String::new();
     }
-    let cleaned: String = url
+    let url = url
+        .trim_start_matches([' ', '\t', '\n', '\r', '\0', '\u{b}'])
+        .replace(' ', "%20");
+    let mut url: String = url
         .chars()
         .filter(|c| {
             c.is_ascii_alphanumeric()
@@ -160,68 +183,71 @@ fn esc_url_context(url: &str, display: bool) -> String {
                 || (*c as u32) >= 0x80
         })
         .collect();
-    if cleaned.is_empty() {
+    if url.is_empty() {
+        return url;
+    }
+    if !url
+        .get(..7)
+        .is_some_and(|s| s.eq_ignore_ascii_case("mailto:"))
+    {
+        // `_deep_replace()`: until none is left.
+        loop {
+            let before = url.len();
+            for strip in ["%0d", "%0a", "%0D", "%0A"] {
+                url = url.replace(strip, "");
+            }
+            if url.len() == before {
+                break;
+            }
+        }
+    }
+    let mut url = url.replace(";//", "://");
+    // An address without a scheme is taken for a host, unless it is relative (`/x`, `#x`, `?x`, `file.php`).
+    if !url.contains(':') && !url.starts_with(['/', '#', '?']) && !is_php_file(&url) {
+        url = format!("http://{url}");
+    }
+    if display {
+        url = crate::kses::normalize_entities(&url)
+            .replace("&amp;", "&#038;")
+            .replace('\'', "&#039;");
+    }
+    if url.contains(['[', ']']) {
+        let parsed = crate::urls::wp_parse_url(&url).unwrap_or_default();
+        let mut front = String::new();
+        if let Some(scheme) = &parsed.scheme {
+            front = format!("{scheme}://");
+        } else if url.starts_with('/') {
+            front.push_str("//");
+        }
+        let (user, pass) = (&parsed.user, &parsed.pass);
+        if let Some(user) = user {
+            front.push_str(user);
+        }
+        if let Some(pass) = pass {
+            front.push(':');
+            front.push_str(pass);
+        }
+        if user.is_some() || pass.is_some() {
+            front.push('@');
+        }
+        if let Some(host) = &parsed.host {
+            front.push_str(host);
+        }
+        if let Some(port) = parsed.port {
+            front.push_str(&format!(":{port}"));
+        }
+        let end_dirty = str_replace(&url, &front, "");
+        let end_clean = end_dirty.replace('[', "%5B").replace(']', "%5D");
+        url = str_replace(&url, &end_dirty, &end_clean);
+    }
+    if url.starts_with('/') {
+        return url;
+    }
+    let good = crate::kses::bad_protocol(&url, ALLOWED_PROTOCOLS);
+    if !good.eq_ignore_ascii_case(&url) {
         return String::new();
     }
-    let cleaned = cleaned.replace(";//", "://");
-    // An address without a scheme is taken for a host, unless it is relative (`/x`, `#x`, `?x`, `file.php`).
-    let cleaned = if !cleaned.contains(':')
-        && !cleaned.starts_with(['/', '#', '?'])
-        && !is_php_file(&cleaned)
-    {
-        format!("http://{cleaned}")
-    } else {
-        cleaned
-    };
-    if let Some(colon) = cleaned.find(':') {
-        let scheme = &cleaned[..colon];
-        let looks_like_scheme = !scheme.is_empty()
-            && scheme
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'));
-        if looks_like_scheme
-            && !matches!(
-                scheme.to_ascii_lowercase().as_str(),
-                "http"
-                    | "https"
-                    | "ftp"
-                    | "ftps"
-                    | "mailto"
-                    | "news"
-                    | "irc"
-                    | "irc6"
-                    | "ircs"
-                    | "gopher"
-                    | "nntp"
-                    | "feed"
-                    | "telnet"
-                    | "mms"
-                    | "rtsp"
-                    | "sms"
-                    | "svn"
-                    | "tel"
-                    | "fax"
-                    | "xmpp"
-                    | "webcal"
-                    | "urn"
-            )
-        {
-            return String::new();
-        }
-    }
-    if !display {
-        return cleaned;
-    }
-    // Normalise bare ampersands, then use the numeric form WordPress prints.
-    let mut out = String::with_capacity(cleaned.len() + 8);
-    for (i, c) in cleaned.char_indices() {
-        match c {
-            '&' if is_entity_at(&cleaned[i..]) => out.push('&'),
-            '&' => out.push_str("&amp;"),
-            other => out.push(other),
-        }
-    }
-    out.replace("&amp;", "&#038;").replace('\'', "&#039;")
+    good
 }
 
 // ----------------------------------------------------------- html splitting
@@ -1067,41 +1093,131 @@ pub fn specialchars_noquotes(text: &str) -> String {
     out
 }
 
+/// PHP's `strip_tags( $text )` (`php_strip_tags_ex()` without allowed tags): a byte-wise state machine. A `<` followed by
+/// white space stays, any other `<` opens a tag up to its `>` (quotes and nested `<` count), `<?` runs to `?>`, `<!--`
+/// to `-->`, and NUL bytes go.
 pub fn strip_tags(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = String::with_capacity(text.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'<' {
-            let next = bytes.get(i + 1).copied().unwrap_or(b' ');
-            if text[i..].starts_with("<!--") {
-                match text[i + 4..].find("-->") {
-                    Some(end) => i += 4 + end + 3,
-                    None => i = bytes.len(),
+    let buf = text.as_bytes();
+    let is_space = |p: usize| {
+        matches!(
+            buf.get(p),
+            Some(b' ' | b'\t' | b'\n' | b'\x0b' | b'\x0c' | b'\r')
+        )
+    };
+    let prev = |p: usize, back: usize| if p >= back { buf[p - back] } else { 0 };
+    let mut out: Vec<u8> = Vec::with_capacity(buf.len());
+    let (mut state, mut depth, mut in_q, mut lc, mut br, mut is_xml) =
+        (0u8, 0u32, 0u8, 0u8, 0i32, false);
+    let mut p = 0;
+    while p < buf.len() {
+        let c = buf[p];
+        match state {
+            0 => match c {
+                0 => {}
+                b'<' if in_q != 0 => {}
+                b'<' if is_space(p + 1) => out.push(c),
+                b'<' => {
+                    lc = b'<';
+                    state = 1;
                 }
-                continue;
-            }
-            if next.is_ascii_alphabetic() || matches!(next, b'/' | b'!' | b'?') {
-                let mut quote: Option<u8> = None;
-                let mut j = i + 1;
-                while j < bytes.len() {
-                    match (quote, bytes[j]) {
-                        (None, b'"' | b'\'') => quote = Some(bytes[j]),
-                        (Some(q), c) if c == q => quote = None,
-                        (None, b'>') => break,
-                        _ => {}
+                b'>' if depth > 0 => depth -= 1,
+                b'>' if in_q != 0 => {}
+                _ => out.push(c),
+            },
+            1 => match c {
+                b'<' if in_q != 0 => {}
+                b'<' if is_space(p + 1) => {}
+                b'<' => depth += 1,
+                b'>' if depth > 0 => depth -= 1,
+                b'>' if in_q != 0 => {}
+                b'>' if is_xml && prev(p, 1) == b'-' => {}
+                b'>' => {
+                    lc = b'>';
+                    (in_q, state, is_xml) = (0, 0, false);
+                }
+                b'"' | b'\'' => {
+                    if p != 0 && (in_q == 0 || c == in_q) {
+                        in_q = if in_q != 0 { 0 } else { c };
                     }
-                    j += 1;
                 }
-                i = (j + 1).min(bytes.len());
-                continue;
+                b'!' if p >= 1 && prev(p, 1) == b'<' => {
+                    state = 3;
+                    lc = c;
+                }
+                b'?' if p >= 1 && prev(p, 1) == b'<' => {
+                    br = 0;
+                    state = 2;
+                }
+                _ => {}
+            },
+            2 => match c {
+                b'(' if lc != b'"' && lc != b'\'' => {
+                    lc = b'(';
+                    br += 1;
+                }
+                b')' if lc != b'"' && lc != b'\'' => {
+                    lc = b')';
+                    br -= 1;
+                }
+                b'>' if depth > 0 => depth -= 1,
+                b'>' if in_q != 0 => {}
+                b'>' if br == 0 && p >= 1 && lc != b'"' && prev(p, 1) == b'?' => {
+                    (in_q, state) = (0, 0);
+                }
+                b'"' | b'\'' if p >= 1 && prev(p, 1) != b'\\' => {
+                    if lc == c {
+                        lc = 0;
+                    } else if lc != b'\\' {
+                        lc = c;
+                    }
+                    if p != 0 && (in_q == 0 || c == in_q) {
+                        in_q = if in_q != 0 { 0 } else { c };
+                    }
+                }
+                // `<?xml` is markup, not PHP.
+                b'l' | b'L'
+                    if p > 4
+                        && prev(p, 1).eq_ignore_ascii_case(&b'm')
+                        && prev(p, 2).eq_ignore_ascii_case(&b'x')
+                        && prev(p, 3) == b'?'
+                        && prev(p, 4) == b'<' =>
+                {
+                    state = 1;
+                    is_xml = true;
+                }
+                _ => {}
+            },
+            3 => match c {
+                b'>' if depth > 0 => depth -= 1,
+                b'>' if in_q != 0 => {}
+                b'>' => (in_q, state) = (0, 0),
+                b'"' | b'\'' => {
+                    if p != 0 && prev(p, 1) != b'\\' && (in_q == 0 || c == in_q) {
+                        in_q = if in_q != 0 { 0 } else { c };
+                    }
+                }
+                b'-' if p >= 2 && prev(p, 1) == b'-' && prev(p, 2) == b'!' => state = 4,
+                // `<!DOCTYPE` is read as a tag.
+                b'E' | b'e'
+                    if p > 6
+                        && (1..=6)
+                            .map(|back| prev(p, back).to_ascii_lowercase())
+                            .eq(b"pytcod".iter().copied()) =>
+                {
+                    state = 1;
+                }
+                _ => {}
+            },
+            _ => {
+                if c == b'>' && in_q == 0 && p >= 2 && prev(p, 1) == b'-' && prev(p, 2) == b'-' {
+                    (in_q, state) = (0, 0);
+                }
             }
         }
-        let ch = text[i..].chars().next().unwrap_or(' ');
-        out.push(ch);
-        i += ch.len_utf8();
+        p += 1;
     }
-    out
+    // Tags end at ASCII bytes, so the bytes kept are whole characters.
+    String::from_utf8(out).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
 }
 
 /// `wp_strip_all_tags( $text )`: script/style blocks go with their content.
@@ -1128,16 +1244,26 @@ pub fn ent2ncr(text: &str) -> String {
             None => caps[0].to_owned(),
         }
     })
-    .into_owned()
+    // The table of WordPress also turns `|` into a reference.
+    .replace('|', "&#124;")
 }
 
 /// `esc_js()`: `_wp_specialchars( ENT_COMPAT )`, `stripslashes()`, `&#39;`/`&#x27;` back to `'`, CRs dropped,
 /// `addslashes()` and LFs as `\n`.
 pub fn esc_js(text: &str) -> String {
+    let normalized;
+    let text = if text.contains(['&', '<', '>', '"', '\'']) {
+        normalized = crate::kses::normalize_entities(text);
+        normalized.as_str()
+    } else {
+        text
+    };
     let mut special = String::with_capacity(text.len() + 8);
     for (i, c) in text.char_indices() {
         match c {
-            '&' if is_entity_at(&text[i..]) => special.push('&'),
+            '&' if is_entity_at(&text[i..]) && !text[i..].starts_with("&apos;") => {
+                special.push('&')
+            }
             '&' => special.push_str("&amp;"),
             '<' => special.push_str("&lt;"),
             '>' => special.push_str("&gt;"),
