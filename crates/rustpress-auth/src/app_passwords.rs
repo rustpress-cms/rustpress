@@ -211,6 +211,8 @@ pub async fn record_usage(
     }
     item.last_used = Some(now);
     item.last_ip = ip.map(str::to_owned);
+    // `WP_Application_Passwords::record_application_password_usage()` ignores a failed update too: the request goes
+    // on with the password it checked.
     let _ = save(writer, user_id, &passwords).await;
 }
 

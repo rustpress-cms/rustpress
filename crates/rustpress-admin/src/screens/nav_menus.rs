@@ -16,6 +16,7 @@ use super::notices::notice;
 use super::{AdminResponse, Ctx, die, redirect, render};
 use crate::chrome::{Assets, Help, HelpTab, Screen, ScreenOptions};
 use crate::content::{Content, MenuItemData, PostData};
+use rustpress_core::php::int_cast as php_int;
 
 const ITEM: &str = include_str!("../data/nav_menu_item.tpl");
 
@@ -28,20 +29,6 @@ const REMOVED_ARGS: [&str; 6] = [
     "page-tab",
     "_wpnonce",
 ];
-
-/// `(int) $value`.
-fn php_int(value: &str) -> i64 {
-    let value = value.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
-    let (negative, digits) = match value.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, value.strip_prefix('+').unwrap_or(value)),
-    };
-    let end = digits
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(digits.len());
-    let number = digits[..end].parse::<i64>().unwrap_or(0);
-    if negative { -number } else { number }
-}
 
 /// `htmlspecialchars( $text, ENT_QUOTES )`.
 fn special_chars(text: &str) -> String {

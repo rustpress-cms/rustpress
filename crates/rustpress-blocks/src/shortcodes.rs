@@ -14,16 +14,7 @@ use crate::Result;
 use crate::content::post_password_required;
 use crate::env::Env;
 use crate::images::{self, AttrValue, ImageArgs};
-
-/// `(int) $string`: the leading digits.
-fn php_int(s: &str) -> i64 {
-    let s = s.trim_start();
-    let end = s
-        .char_indices()
-        .find(|(i, c)| !(c.is_ascii_digit() || (*i == 0 && (*c == '-' || *c == '+'))))
-        .map_or(s.len(), |(i, _)| i);
-    s[..end].parse().unwrap_or(0)
-}
+use rustpress_core::php::int_cast as php_int;
 
 /// `empty( $value )` for a string.
 fn is_empty(s: &str) -> bool {

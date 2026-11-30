@@ -12,6 +12,7 @@ use rustpress_phpser::{Key, Value};
 
 use super::Settings;
 use super::admin::DOMAIN;
+use rustpress_core::php::int_cast as intval;
 
 const SVG: &str = "image/svg+xml";
 
@@ -170,29 +171,6 @@ fn dimensions(path: &Path) -> (String, String) {
         }
     }
     root.unwrap_or(("0".into(), "0".into()))
-}
-
-/// PHP's `intval()` of a string: the leading number, truncated.
-fn intval(text: &str) -> i64 {
-    let text = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0B', '\x0C']);
-    let end = text
-        .char_indices()
-        .find(|&(i, c)| {
-            !(c.is_ascii_digit()
-                || (i == 0 && (c == '-' || c == '+'))
-                || c == '.'
-                || c == 'e'
-                || c == 'E')
-        })
-        .map_or(text.len(), |(i, _)| i);
-    let mut candidate = &text[..end];
-    while !candidate.is_empty() {
-        if let Ok(n) = candidate.parse::<f64>() {
-            return n as i64;
-        }
-        candidate = &candidate[..candidate.len() - 1];
-    }
-    0
 }
 
 /// PHP's `round( $value, 2 )`.

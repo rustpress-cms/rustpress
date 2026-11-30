@@ -118,10 +118,6 @@ impl Table<'_> {
         }
     }
 
-    fn column_info_hidden(&self, key: &str) -> bool {
-        self.columns.iter().any(|c| c.key == key && c.hidden)
-    }
-
     /// `print_column_headers()`.
     pub fn column_headers(&self, with_id: bool, cb_counter: u64) -> String {
         let site = self.site;
@@ -516,7 +512,6 @@ impl Table<'_> {
             out.push_str(&bottom);
             out.push_str("		");
         }
-        let _ = self.column_info_hidden("");
         out
     }
 }

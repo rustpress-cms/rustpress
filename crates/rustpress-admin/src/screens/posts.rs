@@ -1,7 +1,8 @@
 //! `wp-admin/edit.php`: the list of posts, pages and other post types.
 
+use rustpress_core::OrLog;
 use rustpress_core::formatting::{esc_attr, esc_html, esc_url};
-use rustpress_core::urls::{add_query_arg, remove_query_arg};
+use rustpress_core::urls::add_query_arg;
 use std::collections::{HashMap, HashSet};
 
 use rustpress_db::{Order, OrderBy, Post, PostQuery};
@@ -1192,7 +1193,7 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
     };
 
     // Related data of the rows; terms, meta and featured images of all rows in a few queries.
-    let _ = db.prime_loop(&posts).await;
+    db.prime_loop(&posts).await.or_log();
     let ids: Vec<u64> = posts.iter().map(|p| p.id).collect();
     let pending = db.pending_comment_counts(&ids).await.unwrap_or_default();
     let author_ids: Vec<u64> = posts.iter().map(|p| p.post_author).collect();
@@ -1535,7 +1536,6 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
         view_archive: archive_item.is_some(),
         ..Default::default()
     };
-    let _ = remove_query_arg("", "");
     let mut assets = Assets {
         scripts: vec!["inline-edit-post".into(), "heartbeat".into()],
         ..Default::default()

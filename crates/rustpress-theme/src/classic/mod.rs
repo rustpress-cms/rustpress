@@ -489,3 +489,21 @@ pub fn theme_supports_json(
     }
     Some(json!({ "version": 3, "settings": settings }))
 }
+
+/// jQuery's versions as `script-loader.php` registers them.
+pub(super) fn script_version(wp_root: &std::path::Path, handle: &str, default: &str) -> String {
+    let text = crate::document::read(&wp_root.join("wp-includes").join("script-loader.php"))
+        .unwrap_or_default();
+    let marker = format!("'{handle}'");
+    for line in text.lines() {
+        if line
+            .trim_start()
+            .starts_with(&format!("$scripts->add( {marker},"))
+            && let Some(rest) = line.rsplit("array(),").next()
+            && let Some(v) = rest.split('\'').nth(1)
+        {
+            return v.to_owned();
+        }
+    }
+    default.to_owned()
+}

@@ -15,6 +15,7 @@ use crate::content::post_class;
 use crate::env::Context;
 use crate::parser::Content;
 use crate::render::BlockCtx;
+use rustpress_core::php::int_cast as php_int;
 
 /// The posts a query block iterates over and the numbers for pagination.
 #[derive(Debug, Clone)]
@@ -1000,24 +1001,6 @@ fn enhance_numbers(content: &str) -> String {
         from = tag.start + 1;
     }
     out
-}
-
-/// `(int) $string`: leading whitespace, a sign and the digits that follow (saturating like PHP's cast).
-fn php_int(value: &str) -> i64 {
-    let value = value.trim_start_matches([' ', '\t', '\n', '\r', '\x0B', '\x0C']);
-    let (negative, rest) = match value.as_bytes().first() {
-        Some(b'-') => (true, &value[1..]),
-        Some(b'+') => (false, &value[1..]),
-        _ => (false, value),
-    };
-    let digits = &rest[..rest
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(rest.len())];
-    if digits.is_empty() {
-        return 0;
-    }
-    let magnitude = digits.parse::<i64>().unwrap_or(i64::MAX);
-    if negative { -magnitude } else { magnitude }
 }
 
 #[cfg(test)]

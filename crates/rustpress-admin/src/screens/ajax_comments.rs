@@ -9,6 +9,7 @@ use super::ajax_terms::AjaxResponse;
 use super::comments;
 use super::{AdminEnv, AdminRequest, AdminResponse, Ctx};
 use crate::content::{CommentUpdate, Content};
+use rustpress_core::php::int_cast as php_int;
 use rustpress_db::Comment;
 
 fn status_name(approved: &str) -> &'static str {
@@ -107,22 +108,6 @@ pub fn filter_admin_comment(
             .create_nonce("unfiltered-html-comment", user.id, token, env.now)
             .is_some_and(|n| request.request("_wp_unfiltered_html_comment") == Some(n.as_str()));
     rustpress_core::kses::comment_content_filter(content, &env.site.settings.home, !unfiltered)
-}
-
-/// `(int)` of a posted value: the leading number after white space, 0 without one.
-fn php_int(value: &str) -> i64 {
-    let text = value.trim_start_matches([' ', '\t', '\n', '\r', '\x0B', '\x0C']);
-    let (negative, digits) = match text.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, text.strip_prefix('+').unwrap_or(text)),
-    };
-    let end = digits
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(digits.len());
-    let number = digits[..end]
-        .parse::<i64>()
-        .unwrap_or(if end > 0 { i64::MAX } else { 0 });
-    if negative { -number } else { number }
 }
 
 /// The checks of `edit_comment()` that WordPress 7.1.5 added before those of the parent: the comment type cannot

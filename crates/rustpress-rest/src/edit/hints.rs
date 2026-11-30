@@ -2,6 +2,7 @@
 //! The read-only routes write `["GET"]`; here the items of a list get the hints WordPress works out from the
 //! permissions of the controller of each route.
 
+use rustpress_core::OrLog;
 use serde_json::{Value, json};
 
 use crate::Rest;
@@ -81,7 +82,7 @@ impl Rest<'_> {
                 posts.push(comment.comment_post_id);
             }
         }
-        let _ = db.prime_posts(&posts).await;
+        db.prime_posts(&posts).await.or_log();
     }
 
     /// The methods the user may use on the item an `href` names.

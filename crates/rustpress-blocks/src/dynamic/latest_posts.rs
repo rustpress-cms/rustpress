@@ -10,6 +10,7 @@ use crate::Result;
 use crate::content::{post_password_required, the_title_for};
 use crate::images::{self, AttrValue, ImageArgs};
 use crate::render::BlockCtx;
+use rustpress_core::php::absint;
 
 pub(super) async fn latest_posts(bc: &BlockCtx<'_>) -> Result<String> {
     let site = bc.env.site;
@@ -245,16 +246,6 @@ pub(crate) fn migrate_categories(attrs: &mut serde_json::Map<String, Value>) {
         let id = absint(id);
         attrs.insert("categories".into(), serde_json::json!([{ "id": id }]));
     }
-}
-
-/// `absint()` of a string: the leading integer of `(int)`, without its sign.
-fn absint(text: &str) -> u64 {
-    let text = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
-    let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
-    let end = digits
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(digits.len());
-    digits[..end].parse().unwrap_or(0)
 }
 
 #[cfg(test)]

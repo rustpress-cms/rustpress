@@ -1001,10 +1001,6 @@ async fn warning_dialog(ctx: &Ctx<'_>, pointer: &str, theme: Option<&ThemeInfo>)
     h
 }
 
-fn editor_notices_script() -> String {
-    String::new()
-}
-
 /// `wp_print_file_editor_templates()`.
 fn editor_templates(ctx: &Ctx<'_>) -> String {
     let tr = |s: &str| ctx.tr(s);
@@ -1780,7 +1776,6 @@ pub async fn plugin_editor(ctx: &Ctx<'_>) -> AdminResponse {
     h.push_str(&editor_templates(ctx));
     h.push_str("</form>\n<br class=\"clear\" />\n</div>\n");
     h.push_str(&warning_dialog(ctx, "plugin_editor_notice", None).await);
-    let _ = editor_notices_script();
     render(
         ctx,
         &screen(tr("Edit Plugins"), Some(help_plugin(ctx))),

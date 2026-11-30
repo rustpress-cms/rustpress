@@ -1,5 +1,7 @@
 //! The PHP functions Redirection builds its URL handling on: `parse_str()`, `http_build_query()`, the URL codings.
 
+pub use rustpress_core::php::int_cast as intval;
+
 /// A query parameter as `parse_str()` leaves it, plus the `null` Redirection uses for a parameter without `=`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Param {
@@ -201,17 +203,6 @@ pub fn is_numeric(text: &str) -> bool {
         !e.is_empty() && digits(e)
     });
     mantissa_ok && exponent_ok
-}
-
-/// `intval( $text, 10 )`.
-pub fn intval(text: &str) -> i64 {
-    let t = text.trim_start();
-    let (sign, digits) = match t.strip_prefix('-') {
-        Some(rest) => (-1, rest),
-        None => (1, t.strip_prefix('+').unwrap_or(t)),
-    };
-    let digits: String = digits.chars().take_while(char::is_ascii_digit).collect();
-    sign * digits.parse::<i64>().unwrap_or(0)
 }
 
 /// `ucwords()`: the first letter of every word after a space, tab or newline.

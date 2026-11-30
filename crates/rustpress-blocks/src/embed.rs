@@ -12,6 +12,7 @@ use rustpress_db::PostQuery;
 
 use crate::Result;
 use crate::env::Env;
+use rustpress_core::php::int_cast as php_int;
 
 /// A value of the attributes `WP_Embed::shortcode()` hashes: the defaults are integers, the shortcode's are strings.
 #[derive(Debug, Clone, PartialEq)]
@@ -133,18 +134,6 @@ async fn embed_handler_html(
         )));
     }
     Ok(None)
-}
-
-/// `(int) $string`.
-fn php_int(s: &str) -> i64 {
-    let s = s.trim_start_matches([' ', '\t', '\n', '\r', '\u{b}', '\u{c}']);
-    let (sign, digits) = match s.as_bytes().first() {
-        Some(b'-') => (-1, &s[1..]),
-        Some(b'+') => (1, &s[1..]),
-        _ => (1, s),
-    };
-    let end = digits.bytes().take_while(u8::is_ascii_digit).count();
-    sign * digits[..end].parse::<i64>().unwrap_or(0)
 }
 
 /// PHP's `urlencode()`.

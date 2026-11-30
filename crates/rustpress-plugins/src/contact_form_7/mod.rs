@@ -99,14 +99,9 @@ pub struct Loaded {
     pub forms: Vec<ContactForm>,
 }
 
-/// `(int) $string`: the leading digits.
+/// `(int) $string` as an ID (a negative number is none).
 fn php_int(s: &str) -> u64 {
-    let digits: String = s
-        .trim_start()
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect();
-    digits.parse().unwrap_or(0)
+    u64::try_from(rustpress_core::php::int_cast(s)).unwrap_or(0)
 }
 
 impl Loaded {

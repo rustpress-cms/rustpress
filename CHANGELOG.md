@@ -31,6 +31,8 @@ All notable changes to RustPress. Each release names the WordPress release it fo
 
 - **Delete Users** in the administration asks per user, as WordPress 7.1.5 does: users without content are deleted
   without a question, the current user is listed but kept, and the messages after the deletion match.
+- **Plugin descriptions** on the Plugins screen are cleaned by the same `wp_kses()` as everything else, as
+  WordPress does, instead of a smaller copy of their own.
 - **Smaller differences:** the patterns of the pattern directory are cleaned with `wp_kses_post()` like in WordPress,
   a menu location whose menu is gone shows the page list (`wp_page_menu()`) in the Customizer's preview of Twenty
   Seventeen, and the toolbar shows the login next to a display name that differs from it.
