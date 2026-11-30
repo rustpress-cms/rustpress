@@ -1937,3 +1937,19 @@ Item 6 of the plan of 2026-11-30.
 - **Dead code.** `let _ = ...` lines that only silenced unused imports or functions are gone with what they silenced
   (`editor_notices_script()`, `column_info_hidden()`, imports in posts, boot page, site editor, revisions and media).
   `script_version()` of the three classic themes is one function in `classic/mod.rs`.
+
+## Launch evidence (2026-11-30)
+
+Item 7 of the plan of 2026-11-30.
+
+- **Compat runs with the release build.** The reference was started and seeded exactly as the CI job `golden` does
+  (`dev/up.sh` through `dev/ci/podman` on Docker, `dev/seed.sh`, WordPress 7.1.5), and `target/release/rustpress-compat`
+  compared Twenty Twenty-Five (794 URLs, 766 identical, 28 known), Twenty Twenty-Four (784, 765, 19), Twenty
+  Twenty-Three (788, 765, 23) and Twenty Twenty-Two (788, 765, 23): 0 unexpected differences. The earlier counts in the
+  README (921, 916, 913, 916) came from a local database with more content than the seed and did not match their own
+  reports any more; README, website, PLAN and `compat/reports/README.md` now give the numbers of these reports.
+- **Speed.** A section in README and README.de.md with the numbers of `dev/bench.sh` and `dev/admin-bench.sh`, the
+  machine (4 virtual cores, Xeon 2.1 GHz), the reference (official image, Apache, PHP 8.3 with opcache, no page cache)
+  and the size of the site (the seed), so that anyone can measure again.
+- **Plugin table.** The long paragraph about the native modules in README and README.de.md is a table of plugin,
+  release and what the module does.

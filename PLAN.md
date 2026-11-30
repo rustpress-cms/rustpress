@@ -50,7 +50,7 @@ The reference stack, the tools and the working rules are in [AGENTS.md](AGENTS.m
 
 ## State by area
 
-- **Website** – equal to WordPress for the bundled block themes Twenty Twenty-Five, -Four, -Three and -Two (about 780
+- **Website** – equal to WordPress for the bundled block themes Twenty Twenty-Five, -Four, -Three and -Two (about 790
   URLs each: pages, patterns, feeds, sitemaps, REST, files; 0 unexpected differences), across eight permalink
   structures and a matrix of settings, and in de_DE, ru_RU, ar and ja. Twenty Seventeen on a copy of the maintainer's real site,
   0 unexpected differences (2026-11-06): 322 URLs with its plain permalinks, all 105 HTML pages identical; 539 URLs with
@@ -118,8 +118,9 @@ is done; see HISTORY.md.
    double space in remote patterns, which was the missing `wp_kses_post()` of the pattern directory).
 6. ~~Cleanup~~ (done: the plugin descriptions go through the shared kses, one PHP `(int)` cast instead of 13 copies,
    failed loop primes are logged, dead silencer lines and their functions removed).
-7. Launch evidence: a compat run with the release build, the URL counts of README and PLAN, the speed section, the
-   plugin table.
+7. ~~Launch evidence~~ (done: compat runs of the four block themes with the release build against the CI seed,
+   0 unexpected differences; the counts in README, website and PLAN match the reports; a speed section with method
+   and machine; the plugin modules as a table).
 
 After the launch: phase 4 of the review (below), saving in the Customizer, a language per request, and what the
 port requests ask for.

@@ -20,8 +20,24 @@
 RustPress reads the existing MySQL/MariaDB database (the usual `wp_*` schema, no conversion) and the existing `wp-content/` folder, and answers requests the way WordPress would: same HTML, same feeds, same REST responses, same redirects. There is no PHP interpreter. Themes and core behaviour are ported to Rust and checked against a real WordPress, page by page and byte by byte.
 
 - **Block themes** (`theme.json` + HTML templates) run as they are; checked with the bundled themes, Frost, Ollie, Extendable and Bluehost Blueprint (the last three with their `functions.php` ported). The classic themes **Twenty Seventeen**, **Twenty Twenty** and **Twenty Twenty-One** are rebuilt natively in Rust.
-- Other classic PHP themes and PHP plugins do **not** run. Important plugins are rebuilt as native modules that take over while the plugin is active (its files stay in `wp-content/plugins`): so far **WP Date Remover** 1.1.3 and **SVG Support** 2.6.1 (website, settings and sanitized SVG uploads); **Contact Form 7** 6.2.4.1 (forms, validation, spam checks and mail on the website; the list, the editor, the dashboard and the integration page in the administration); **Yoast SEO** 28.8 (the head of the website: title, meta description, robots, canonical, Open Graph, Twitter and the schema graph; XML sitemaps, breadcrumbs, `robots.txt`, `yoast_head` in the REST API and the feed changes); **Redirection** 5.10.1 (redirects with all conditions and actions, custom headers, the canonical domain, hit counters and the logs of redirects and 404 pages); **Advanced Custom Fields** 6.8.10 (the post types and taxonomies defined in ACF, the `acf` field of the REST API with the values of the field groups, raw or formatted with `?acf_format=standard`, the `[acf]` shortcode, the fields of the comment form, which are saved with the comment, the fields on the edit screens of comments, posts (in the block editor and the classic one), terms, users and media, and ACF's lists of field groups, post types and taxonomies with their actions, the editors of field groups, post types and taxonomies, which save, and the tools to export and import); **Classic Editor** 1.7.0 (the classic edit screen instead of the block editor, with its settings and the choice per user and post); **WPForms Lite** 2.0.4 (forms on the website, validation, spam checks, confirmations and the notification e-mails in the plugin's templates); **Site Kit by Google** 1.191.0 (only the tags on the website: Analytics with consent mode and the opt-out for signed-in users, site verification; not the dashboard); **Complianz – GDPR/CCPA Cookie Consent** 7.5.6 (the cookie banner with its settings, the statistics scripts, the cookie blocker with placeholders, the public REST routes, the consent shortcodes, the consent area and the generated cookie policy of every region with the cookie list); **WPCode Lite** 2.4.1 (the global header, body and footer scripts and the site-wide snippets with their conditions and the `[wpcode]` shortcode; PHP snippets do not run); **Disable Comments** 2.9.1 (comments and pings off everywhere, per post type or by rule, on the website and in the REST API); **WP Mail SMTP** 4.10.4 (the site's e-mail through the SMTP server of its settings, with their sender; not the web API mailers). In the administration, **Plugins › Add Plugin** lists exactly these plugins and installs or updates to the release a module follows with one click.
+- Other classic PHP themes and PHP plugins do **not** run. Important plugins are rebuilt as native modules that take over while the plugin is active; its files stay in `wp-content/plugins`. The table below lists them. In the administration, **Plugins › Add Plugin** lists exactly these plugins and installs or updates to the release a module follows with one click.
 - Theme assets, uploads, translations and `block.json` files are read from the WordPress files on disk, so a WordPress installation (or the files the installer downloads) is still needed.
+
+| Plugin | Release | What the module does |
+|---|---|---|
+| **WP Date Remover** | 1.1.3 | hides the date of posts in the chosen categories, with its settings page |
+| **SVG Support** | 2.6.1 | website, settings and sanitized SVG uploads |
+| **Contact Form 7** | 6.2.4.1 | forms, validation, spam checks and mail on the website; the list, the editor, the dashboard and the integration page in the administration |
+| **Yoast SEO** | 28.8 | the head of the website (title, meta description, robots, canonical, Open Graph, Twitter, the schema graph), XML sitemaps, breadcrumbs, `robots.txt`, `yoast_head` in the REST API and the feed changes |
+| **Redirection** | 5.10.1 | redirects with all conditions and actions, custom headers, the canonical domain, hit counters and the logs of redirects and 404 pages |
+| **Advanced Custom Fields** | 6.8.10 | post types and taxonomies defined in ACF, the `acf` field of the REST API (raw or `?acf_format=standard`), the `[acf]` shortcode, fields in the comment form and on the edit screens of comments, posts (block and classic editor), terms, users and media, the lists and editors of field groups, post types and taxonomies, export and import |
+| **Classic Editor** | 1.7.0 | the classic edit screen instead of the block editor, with its settings and the choice per user and post |
+| **WPForms Lite** | 2.0.4 | forms on the website, validation, spam checks, confirmations and the notification e-mails in the plugin's templates |
+| **Site Kit by Google** | 1.191.0 | only the tags on the website: Analytics with consent mode and the opt-out for signed-in users, site verification; not the dashboard |
+| **Complianz – GDPR/CCPA Cookie Consent** | 7.5.6 | the cookie banner with its settings, the statistics scripts, the cookie blocker with placeholders, the public REST routes, the consent shortcodes, the consent area and the generated cookie policy of every region with the cookie list |
+| **WPCode Lite** | 2.4.1 | the global header, body and footer scripts and the site-wide snippets with their conditions and the `[wpcode]` shortcode; PHP snippets do not run |
+| **Disable Comments** | 2.9.1 | comments and pings off everywhere, per post type or by rule, on the website and in the REST API |
+| **WP Mail SMTP** | 4.10.4 | the site's e-mail through the SMTP server of its settings, with their sender; not the web API mailers |
 
 ## Will it run my site?
 
@@ -67,16 +83,30 @@ The plugins that people need most are ported next: ask for one with a [port requ
 
 ## Compatibility
 
-`rustpress-compat` crawls a reference WordPress 7.1.5 and RustPress side by side and compares status, headers and bodies. Latest runs ([reports](compat/reports)):
+`rustpress-compat` crawls a reference WordPress 7.1.5 and RustPress side by side and compares status, headers and bodies. Latest runs, made with the release build against the seeded reference (`dev/seed.sh`) on 2026-11-30 ([reports](compat/reports)):
 
 | Theme | URLs compared | identical | known, documented differences | unexpected |
 |---|---:|---:|---:|---:|
-| Twenty Twenty-Five | 921 | 900 | 21 | **0** |
-| Twenty Twenty-Four | 916 | 897 | 19 | **0** |
-| Twenty Twenty-Three | 913 | 897 | 16 | **0** |
-| Twenty Twenty-Two | 916 | 897 | 19 | **0** |
+| Twenty Twenty-Five | 794 | 766 | 28 | **0** |
+| Twenty Twenty-Four | 784 | 765 | 19 | **0** |
+| Twenty Twenty-Three | 788 | 765 | 23 | **0** |
+| Twenty Twenty-Two | 788 | 765 | 23 | **0** |
 
 The runs cover what visitors and API clients see: pages, feeds, sitemaps, the REST API, redirects and files. They run RustPress without `allow_writes`; sign-in, `wp-admin`, the installer and the native plugin modules are compared with their own golden tests and scripts in [`dev/`](dev). Accepted differences are listed with their reason in [`compat/known.toml`](compat/known.toml); [compat/reports/README.md](compat/reports/README.md) says which run each report comes from. The times in the reports come from one local run and are no benchmark.
+
+## Speed
+
+Measured on 2026-11-30 with [`dev/bench.sh`](dev/bench.sh) and [`dev/admin-bench.sh`](dev/admin-bench.sh) on one machine (4 virtual cores, Intel Xeon 2.1 GHz, Linux): the reference WordPress 7.1.5 in the official `wordpress` image (Apache, PHP 8.3, opcache on, no page cache) and the release build of RustPress, both on the same MariaDB 11 with the small test site of `dev/seed.sh`. Numbers from another machine or a larger site will differ; run the scripts to measure your own.
+
+| Address | WordPress, 1 client | RustPress, 1 client | WordPress, 8 clients | RustPress, 8 clients |
+|---|---:|---:|---:|---:|
+| `/` | 108 ms | 21 ms | 36 req/s | 205 req/s |
+| a post | 100 ms | 29 ms | 43 req/s | 170 req/s |
+| a category | 79 ms | 20 ms | 57 req/s | 255 req/s |
+| `/feed/` | 79 ms | 16 ms | 56 req/s | 274 req/s |
+| `/wp-json/wp/v2/posts` | 97 ms | 13 ms | 49 req/s | 359 req/s |
+
+As a CGI program (one process per request, as on shared hosting) a page takes 45 to 60 ms, of which about 22 ms are the start-up. In the administration (median of five requests, signed in) the dashboard takes 30 ms instead of 115 ms, the list of posts 34 ms instead of 88 ms, the block editor 131 ms instead of 213 ms, and the REST requests of the editor 6 to 47 ms instead of 19 to 74 ms.
 
 ## How it compares
 

@@ -4,7 +4,23 @@
 
 Ein WordPress-Ersatz in Rust: Bestehende WordPress-Seiten mit einem Block-Theme laufen **ohne PHP** und **ohne Konvertierung der Datenbank**. RustPress liest die vorhandene MySQL/MariaDB (`wp_*`-Schema) und das vorhandene `wp-content/` und liefert dieselben Antworten wie WordPress. Mit `allow_writes` laufen auch Anmeldung, Kommentare und die Verwaltung (`wp-admin`).
 
-Unterstützt werden **Block-Themes** (`theme.json` + HTML-Templates; geprüft mit den Standard-Themes, Frost, Ollie, Extendable und Bluehost Blueprint, bei den letzten drei mit nachgebauter `functions.php`) und als Rust-Nachbau die klassischen Themes **Twenty Seventeen**, **Twenty Twenty** und **Twenty Twenty-One**. Andere klassische PHP-Themes und PHP-Plugins laufen bewusst nicht; wichtige Plugins werden als native Module nachgebaut, die übernehmen, solange das Plugin aktiv ist (seine Dateien bleiben in `wp-content/plugins`): bisher **WP Date Remover** 1.1.3 und **SVG Support** 2.6.1 (Webseite, Einstellungen und bereinigte SVG-Uploads); **Contact Form 7** 6.2.4.1 (Formulare, Prüfung, Spam-Schutz und E-Mail auf der Webseite; Formularliste, Editor, Dashboard und Integrationsseite in der Verwaltung); **Yoast SEO** 28.8 (der Kopf der Webseite: Titel, Meta-Beschreibung, Robots, Canonical, Open Graph, Twitter und der Schema-Graph; XML-Sitemaps, Breadcrumbs, `robots.txt`, `yoast_head` in der REST-API und die Änderungen an den Feeds); **Redirection** 5.10.1 (Weiterleitungen mit allen Bedingungen und Aktionen, eigene Kopfzeilen, die kanonische Domain, Zähler und die Protokolle von Weiterleitungen und 404-Seiten); **Advanced Custom Fields** 6.8.10 (die in ACF angelegten Post-Typen und Taxonomien, das Feld `acf` der REST-API mit den Werten der Feldgruppen, roh oder formatiert mit `?acf_format=standard`, der Shortcode `[acf]`, die Felder im Kommentarformular, die mit dem Kommentar gespeichert werden, die Felder in den Bearbeiten-Masken von Kommentaren, Beiträgen (im Block-Editor wie im klassischen), Begriffen, Benutzern und Medien und die Listen der Feldgruppen, Post-Typen und Taxonomien von ACF mit ihren Aktionen die Editoren für Feldgruppen, Post-Typen und Taxonomien, die auch speichern, und die Werkzeuge zum Exportieren und Importieren); **Classic Editor** 1.7.0 (die klassische Bearbeiten-Maske statt des Block-Editors, mit den Einstellungen und der Wahl je Benutzer und Beitrag); **WPForms Lite** 2.0.4 (Formulare auf der Webseite, Prüfung, Spam-Schutz, Bestätigungen und die Benachrichtigungs-Mails in den Vorlagen des Plugins); **Site Kit by Google** 1.191.0 (nur die Tags auf der Webseite: Analytics mit Consent Mode und Opt-out für angemeldete Benutzer, Website-Bestätigung; nicht das Dashboard); **Complianz – GDPR/CCPA Cookie Consent** 7.5.6 (das Cookie-Banner mit seinen Einstellungen, die Statistik-Skripte, der Cookie-Blocker mit Platzhaltern, die öffentlichen REST-Routen, die Einwilligungs-Shortcodes, der Einwilligungsbereich und die erzeugte Cookie-Richtlinie jeder Region mit der Cookie-Liste); **WPCode Lite** 2.4.1 (die globalen Skripte für Kopf, Body und Fuß und die seitenweiten Snippets mit ihren Bedingungen und dem Shortcode `[wpcode]`; PHP-Snippets laufen nicht); **Disable Comments** 2.9.1 (Kommentare und Pings überall, je Inhaltstyp oder nach Regeln aus, auf der Website und in der REST-API); **WP Mail SMTP** 4.10.4 (die E-Mails der Seite über den SMTP-Server aus den Einstellungen, mit deren Absender; nicht die Versanddienste per Web-API). In der Verwaltung zeigt **Plugins › Plugin hinzufügen** genau diese Plugins und installiert oder aktualisiert mit einem Klick auf die Version, der das Modul folgt. Der aktuelle Stand und die Planung stehen in [PLAN.md](PLAN.md).
+Unterstützt werden **Block-Themes** (`theme.json` + HTML-Templates; geprüft mit den Standard-Themes, Frost, Ollie, Extendable und Bluehost Blueprint, bei den letzten drei mit nachgebauter `functions.php`) und als Rust-Nachbau die klassischen Themes **Twenty Seventeen**, **Twenty Twenty** und **Twenty Twenty-One**. Andere klassische PHP-Themes und PHP-Plugins laufen bewusst nicht; wichtige Plugins werden als native Module nachgebaut, die übernehmen, solange das Plugin aktiv ist; seine Dateien bleiben in `wp-content/plugins`. Die Tabelle unten nennt sie. In der Verwaltung zeigt **Plugins › Plugin hinzufügen** genau diese Plugins und installiert oder aktualisiert mit einem Klick auf die Version, der das Modul folgt. Der aktuelle Stand und die Planung stehen in [PLAN.md](PLAN.md).
+
+| Plugin | Version | Was das Modul übernimmt |
+|---|---|---|
+| **WP Date Remover** | 1.1.3 | blendet das Datum der Beiträge in den gewählten Kategorien aus, mit seiner Einstellungsseite |
+| **SVG Support** | 2.6.1 | Webseite, Einstellungen und bereinigte SVG-Uploads |
+| **Contact Form 7** | 6.2.4.1 | Formulare, Prüfung, Spam-Schutz und E-Mail auf der Webseite; Formularliste, Editor, Dashboard und Integrationsseite in der Verwaltung |
+| **Yoast SEO** | 28.8 | der Kopf der Webseite (Titel, Meta-Beschreibung, Robots, Canonical, Open Graph, Twitter, Schema-Graph), XML-Sitemaps, Breadcrumbs, `robots.txt`, `yoast_head` in der REST-API und die Änderungen an den Feeds |
+| **Redirection** | 5.10.1 | Weiterleitungen mit allen Bedingungen und Aktionen, eigene Kopfzeilen, die kanonische Domain, Zähler und die Protokolle von Weiterleitungen und 404-Seiten |
+| **Advanced Custom Fields** | 6.8.10 | die in ACF angelegten Post-Typen und Taxonomien, das Feld `acf` der REST-API (roh oder mit `?acf_format=standard`), der Shortcode `[acf]`, Felder im Kommentarformular und in den Bearbeiten-Masken von Kommentaren, Beiträgen (Block- und klassischer Editor), Begriffen, Benutzern und Medien, Listen und Editoren der Feldgruppen, Post-Typen und Taxonomien, Export und Import |
+| **Classic Editor** | 1.7.0 | die klassische Bearbeiten-Maske statt des Block-Editors, mit den Einstellungen und der Wahl je Benutzer und Beitrag |
+| **WPForms Lite** | 2.0.4 | Formulare auf der Webseite, Prüfung, Spam-Schutz, Bestätigungen und die Benachrichtigungs-Mails in den Vorlagen des Plugins |
+| **Site Kit by Google** | 1.191.0 | nur die Tags auf der Webseite: Analytics mit Consent Mode und Opt-out für angemeldete Benutzer, Website-Bestätigung; nicht das Dashboard |
+| **Complianz – GDPR/CCPA Cookie Consent** | 7.5.6 | das Cookie-Banner mit seinen Einstellungen, die Statistik-Skripte, der Cookie-Blocker mit Platzhaltern, die öffentlichen REST-Routen, die Einwilligungs-Shortcodes, der Einwilligungsbereich und die erzeugte Cookie-Richtlinie jeder Region mit der Cookie-Liste |
+| **WPCode Lite** | 2.4.1 | die globalen Skripte für Kopf, Body und Fuß und die seitenweiten Snippets mit ihren Bedingungen und dem Shortcode `[wpcode]`; PHP-Snippets laufen nicht |
+| **Disable Comments** | 2.9.1 | Kommentare und Pings überall, je Inhaltstyp oder nach Regeln aus, auf der Webseite und in der REST-API |
+| **WP Mail SMTP** | 4.10.4 | die E-Mails der Seite über den SMTP-Server aus den Einstellungen, mit deren Absender; nicht die Versanddienste per Web-API |
 
 ## Läuft meine Seite?
 
@@ -46,6 +62,20 @@ Fehlt ein Plugin, hilft eine [Port-Anfrage](https://github.com/rustpress-cms/rus
 - E-Mail per SMTP (`RUSTPRESS_SMTP_URL`) oder wie PHPs `mail()` über `sendmail` des Hosts, auch für Kontaktformulare
 - Statische Dateien aus `wp-content/` und `wp-includes/`
 - Alle Sprachen, für die WordPress ein Sprachpaket hat (siehe [Sprachen](#sprachen))
+
+## Geschwindigkeit
+
+Gemessen am 2026-11-30 mit [`dev/bench.sh`](dev/bench.sh) und [`dev/admin-bench.sh`](dev/admin-bench.sh) auf einer Maschine (4 virtuelle Kerne, Intel Xeon 2,1 GHz, Linux): das Referenz-WordPress 7.1.5 im offiziellen Image `wordpress` (Apache, PHP 8.3, Opcache an, kein Seiten-Cache) und der Release-Build von RustPress, beide auf derselben MariaDB 11 mit der kleinen Testseite von `dev/seed.sh`. Auf einer anderen Maschine oder mit einer größeren Seite sehen die Zahlen anders aus; mit den Skripten lässt sich selbst messen.
+
+| Adresse | WordPress, 1 Client | RustPress, 1 Client | WordPress, 8 Clients | RustPress, 8 Clients |
+|---|---:|---:|---:|---:|
+| `/` | 108 ms | 21 ms | 36 Anfr./s | 205 Anfr./s |
+| ein Beitrag | 100 ms | 29 ms | 43 Anfr./s | 170 Anfr./s |
+| eine Kategorie | 79 ms | 20 ms | 57 Anfr./s | 255 Anfr./s |
+| `/feed/` | 79 ms | 16 ms | 56 Anfr./s | 274 Anfr./s |
+| `/wp-json/wp/v2/posts` | 97 ms | 13 ms | 49 Anfr./s | 359 Anfr./s |
+
+Als CGI-Programm (ein Prozess pro Anfrage, wie beim Shared Hosting) braucht eine Seite 45 bis 60 ms, davon etwa 22 ms für den Start. In der Verwaltung (Median aus fünf Anfragen, angemeldet) braucht das Dashboard 30 statt 115 ms, die Beitragsliste 34 statt 88 ms, der Block-Editor 131 statt 213 ms und die REST-Anfragen des Editors 6 bis 47 statt 19 bis 74 ms.
 
 ## Abgrenzung zu ähnlichen Projekten
 
