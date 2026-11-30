@@ -362,6 +362,9 @@ pub(super) async fn latest_comments(bc: &BlockCtx<'_>) -> Result<String> {
         .comments_query(&rustpress_db::CommentQuery {
             limit: Some(number),
             types: Vec::new(),
+            // `'post_status' => 'publish'`: comments of protected posts are listed too.
+            public_posts: false,
+            published_posts: true,
             ..rustpress_db::CommentQuery::default()
         })
         .await?;
@@ -383,7 +386,7 @@ pub(super) async fn latest_comments(bc: &BlockCtx<'_>) -> Result<String> {
                 env,
                 &comment.comment_author_email,
                 48,
-                &comment.comment_author,
+                "",
                 "wp-block-latest-comments__comment-avatar",
                 "",
             );
@@ -890,7 +893,10 @@ pub(super) async fn term_description(bc: &BlockCtx<'_>) -> Result<String> {
             .unwrap_or_default()
     } else if q.flags.is_category || q.flags.is_tag || q.flags.is_tax {
         match &q.queried {
-            rustpress_core::Queried::Term(term) => term.description.trim().to_owned(),
+            // `term_description()` of the queried term.
+            rustpress_core::Queried::Term(term) => {
+                bc.env.site.term_description_display(&term.description)
+            }
             _ => String::new(),
         }
     } else {

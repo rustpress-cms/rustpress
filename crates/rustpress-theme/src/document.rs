@@ -318,8 +318,11 @@ pub async fn document_title(site: &Site, q: &QueryResult) -> Result<String> {
             tagline = Some(s.blogdescription.clone());
         }
     } else if f.is_singular() || f.is_posts_page {
+        // `single_post_title()`: the `single_post_title` filters `wptexturize()` and `strip_tags()`.
         if let Some(post) = q.queried_post() {
-            parts.push(post.post_title.clone());
+            parts.push(rustpress_core::formatting::strip_tags(
+                &site.texturize(&post.post_title),
+            ));
         }
     } else if f.is_post_type_archive {
         if let Queried::PostType(post_type) = &q.queried {
@@ -327,13 +330,20 @@ pub async fn document_title(site: &Site, q: &QueryResult) -> Result<String> {
         }
     } else if f.is_category || f.is_tag || f.is_tax {
         if let Queried::Term(term) = &q.queried {
-            parts.push(site.term_name(term));
+            let name = site.term_name(term);
+            // `single_term_title()`: `single_cat_title` and `single_tag_title` run `wptexturize()` and `strip_tags()`.
+            parts.push(if f.is_tax {
+                name
+            } else {
+                rustpress_core::formatting::strip_tags(&site.texturize(&name))
+            });
         }
     } else if f.is_author {
         if let Queried::User(user) = &q.queried {
             parts.push(user.display_name.clone());
         }
-    } else if f.is_date {
+    } else if f.is_year || f.is_month || f.is_day {
+        // A time archive (`?hour=`, `?minute=`) has no title of its own.
         let ts = q
             .posts
             .first()

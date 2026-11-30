@@ -305,6 +305,9 @@ pub struct State {
     pub tab_counters: HashMap<String, u64>,
     /// The posts `the_post` ran for, in order (the main loop of a singular page and every loop item).
     pub looped_posts: Vec<u64>,
+    /// The globals `$comment_alt` and `$comment_thread_alt` of `get_comment_class()`: every comment template block of
+    /// the page counts on from where the previous one stopped.
+    pub comment_alt: (u32, u32),
     /// Classic scripts to load (`comment-reply`, `wp-embed`).
     pub scripts: Vec<String>,
     /// `wp-embed` was enqueued before the MediaElement players, so it comes first in the head.

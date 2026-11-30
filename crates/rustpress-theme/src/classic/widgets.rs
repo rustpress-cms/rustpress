@@ -651,6 +651,9 @@ async fn recent_comments(
         .comments_query(&CommentQuery {
             limit: Some(number),
             types: Vec::new(),
+            // `'post_status' => 'publish'`: comments of protected posts are listed too.
+            public_posts: false,
+            published_posts: true,
             ..CommentQuery::default()
         })
         .await?;

@@ -176,6 +176,9 @@ impl<'a> Env<'a> {
 
             // `render_block_data` filters.
             let mut raw_attrs = block.attrs.clone();
+            if name == "core/latest-posts" {
+                dynamic::latest_posts::migrate_categories(&mut raw_attrs);
+            }
             let parent_layout = parent.and_then(|p| p.attrs.get("layout")).cloned();
             if let Some(bt) = &block_type {
                 crate::elements::prepare_block_data(self, bt, &mut raw_attrs);

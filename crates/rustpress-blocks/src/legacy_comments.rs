@@ -330,6 +330,9 @@ async fn start_element(
             "",
         )
     } else {
+        if args.avatar_size != 0 {
+            crate::content::get_avatar_without_avatar(env, args.avatar_size);
+        }
         String::new()
     };
     let says = rustpress_core::i18n::sprintf(
@@ -462,6 +465,7 @@ async fn twentytwenty_element(
             "",
         ))
     } else {
+        crate::content::get_avatar_without_avatar(env, args.avatar_size);
         String::new()
     };
     let mut author = String::new();

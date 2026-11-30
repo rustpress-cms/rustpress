@@ -249,9 +249,10 @@ impl Site {
             }
         }
         // A 404 never reaches the paging and feed part of `redirect_canonical()`.
-        let paging = (q.vars.u64("paged").unwrap_or(0) != 0
-            || (q.flags.is_feed && !q.flags.is_404)
-            || q.vars.u64("cpage").unwrap_or(0) != 0)
+        let paging = !q.flags.is_404
+            && (q.vars.u64("paged").unwrap_or(0) != 0
+                || q.flags.is_feed
+                || q.vars.u64("cpage").unwrap_or(0) != 0)
             && q.vars.get("sitemap").is_none_or(str::is_empty);
         let has_port = self
             .settings
@@ -428,7 +429,8 @@ impl Site {
         static SLASHES: OnceLock<Regex> = OnceLock::new();
 
         let f = &q.flags;
-        if f.is_search || f.is_favicon || q.vars.has("tb") {
+        // `set_404()` resets the flags, so a 404 is never `is_trackback()`.
+        if f.is_search || f.is_favicon || (q.vars.has("tb") && !f.is_404) {
             return Ok(None);
         }
         let get = QueryVars::parse(query);

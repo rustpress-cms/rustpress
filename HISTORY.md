@@ -1826,3 +1826,37 @@ stored, so every YouTube or Vimeo embed showed as a bare address.
   Twenty Seventeen: the post, the home page, the archives, the feed, the REST answer and the embed view are equal.
 - Open: an embed WordPress has not cached yet stays an address (WordPress would ask the provider, or itself for the
   site's own posts, and store the answer).
+
+## Theme Unit Test compat run (2026-11-30)
+
+Item 3 of the plan of 2026-11-30. The [Theme Unit Test](https://github.com/WPTT/theme-unit-test) data was imported
+into a WordPress 7.1.5 with a database of its own (`dev/wxr-import.php`, without attachments) and served by `php -S`
+with `dev/php-router.php`, so that `rustpress-compat` finds the sitemaps; the procedure is in
+`compat/reports/README.md`. The first run compared 833 URLs: 474 identical. Fixed:
+
+- `core/post-content` appends `wp_link_pages()` (`<p class="post-nav-links">`) when the post has a page break block,
+  before `the_content`, as WordPress does; `content::wp_link_pages()` ports it with `setup_postdata()`'s `$page` and
+  `$more`.
+- `wp_get_document_title()`: the post title goes through `single_post_title` (`wptexturize()`, `strip_tags()`), so a
+  title with markup or with `'` before `"` is as in WordPress; category and tag names through `single_cat_title` and
+  `single_tag_title`. A time archive (`?hour=5`) has no title part.
+- The query title block names post format archives as WordPress does (`Galleries`, `Asides`, ... without a prefix).
+- Term descriptions: `term_description()` applies the display filters (`wptexturize()`, `convert_chars()`,
+  `wpautop()`, `shortcode_unautop()`) in the term description block and the archive headers of the classic themes.
+- Comments: `$comment_alt` and `$comment_thread_alt` are globals, so a second comment template block on the page
+  counts on (`odd`/`even`); `get_avatar()` counts the image for lazy loading even for pingbacks and trackbacks, which
+  get no avatar, so the next avatar can be `loading='lazy'` (block, default walker, Twenty Twenty); the latest comments
+  block passes an empty `alt`; the latest comments block and the recent comments widget list the comments of
+  published posts with a password too (`post_status => publish`); the comments form block styles its button only in
+  block themes.
+- Redirects: a 404 never reaches the paging part of `redirect_canonical()`, and `set_404()` clears `is_trackback()`,
+  so `/name/comment-page-1/`, `/name/page/2/` and `/name/trackback/` of a post with a date permalink are guessed and
+  redirected.
+- The comment feed of a page that does not exist links the home page (only `is_single()` prints the empty permalink).
+- `core/latest-posts` with `categories` as a numeric string (saved by old editors): the `render_block_data` filter
+  `block_core_latest_posts_migrate_categories()` turns it into `[{"id": N}]`; RustPress ignored the category.
+
+The last run compared 833 URLs: 571 identical, 13 with known differences, 249 with unexpected ones
+(`compat/reports/theme-unit-test.md`). Almost all of those come from the sidebar on every page: the RSS block without
+a network and the order of ties in term lists. The rest is the encoded address, one inlined stylesheet and the
+headers `php -S` sends for static files. PLAN.md lists them.

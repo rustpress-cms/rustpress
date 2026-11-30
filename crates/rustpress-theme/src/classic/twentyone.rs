@@ -1718,7 +1718,7 @@ async fn archive_header(ctx: &Ctx<'_>) -> Result<(String, String)> {
                 "post-format-chat" => site.trx("Chats", "post format archive title"),
                 _ => term.name.clone(),
             };
-            (title, term.description.clone())
+            (title, site.term_description_display(&term.description))
         }
         Queried::Term(term) if f.is_category || f.is_tag || f.is_tax => {
             let prefix = if f.is_category {
@@ -1733,7 +1733,7 @@ async fn archive_header(ctx: &Ctx<'_>) -> Result<(String, String)> {
             };
             (
                 format!("{prefix} <span>{}</span>", term.name),
-                term.description.clone(),
+                site.term_description_display(&term.description),
             )
         }
         Queried::User(user) if f.is_author => {
