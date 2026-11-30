@@ -63,7 +63,7 @@ A PHP plugin is rebuilt as a module in `crates/rustpress-plugins`, one module pe
 
 ## Testing
 
-- **Golden tests** in each crate's `tests/` compare RustPress's output with output that WordPress produced for the same input. They are recorded by generators in `dev/` that run PHP in the reference stack (`dev/up.sh`, `dev/seed.sh`). Without the stack they skip themselves; CI starts it and runs them all.
+- **Golden tests** in each crate's `tests/` compare RustPress's output with output that WordPress produced for the same input. They are recorded by generators in `dev/` that run PHP in the reference stack (`dev/up.sh`, `dev/seed.sh`). The ones that need the stack are `#[ignore]`d, so a plain `cargo test` lists them as ignored; `dev/test.sh` runs them, and CI starts the stack and runs them all.
 - **`rustpress-compat`** crawls a reference WordPress and an in-process RustPress side by side and compares status, headers and bodies of every URL. Its reports are in `compat/reports/`, and the accepted differences in `compat/known.toml`.
 - **`dev/quickstart-test.sh`** walks through the Docker quick start of the README with the image CI builds.
 - **`dev/wp-diff.sh`** lists the PHP that changed between two WordPress releases and the RustPress files that port it, found through the doc comments.

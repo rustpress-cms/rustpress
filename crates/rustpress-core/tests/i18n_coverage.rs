@@ -2,7 +2,8 @@
 //! must be one WordPress itself uses, otherwise no language pack can translate it.
 //!
 //! The ids are checked against the German language packs of the reference WordPress (`de_DE.mo` and
-//! `admin-de_DE.mo` in `<RUSTPRESS_WP_ROOT>/wp-content/languages`); the test is skipped without them.
+//! `admin-de_DE.mo` in `<RUSTPRESS_WP_ROOT>/wp-content/languages`); the test is ignored by plain `cargo test`
+//! and fails without them when run (`dev/test.sh`).
 
 use std::path::{Path, PathBuf};
 
@@ -105,16 +106,12 @@ fn unescape(literal: &str) -> String {
 }
 
 #[test]
+#[ignore = "needs the de_DE language pack of the reference (dev/test.sh runs it)"]
 fn every_message_id_exists_in_wordpress() {
     let root =
         PathBuf::from(std::env::var("RUSTPRESS_WP_ROOT").unwrap_or_else(|_| DEFAULT_ROOT.into()));
     if !root.join("wp-content/languages/de_DE.mo").exists() {
-        eprintln!("skipped: no de_DE language pack in {}", root.display());
-        assert!(
-            std::env::var_os("RUSTPRESS_REQUIRE_REFERENCE").is_none(),
-            "RUSTPRESS_REQUIRE_REFERENCE is set, so this test must not skip itself"
-        );
-        return;
+        panic!("no de_DE language pack in {}", root.display());
     }
     let i18n = I18n::load(&root, "de_DE", &[]);
     assert!(i18n.is_translated());

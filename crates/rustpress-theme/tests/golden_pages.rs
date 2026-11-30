@@ -1,6 +1,6 @@
 //! Renders pages with the block theme and compares the body with the real
 //! WordPress (`dev/up.sh`). Needs the reference stack and the WordPress files;
-//! without them the test passes with a note.
+//! ignored by plain `cargo test`; `dev/test.sh` runs it.
 //!
 //! `RUSTPRESS_WP_ROOT` points at the WordPress directory (default:
 //! `wordpress/` in the repository), `RUSTPRESS_TEST_DB` at the DB.
@@ -116,12 +116,7 @@ async fn setup() -> Option<(Site, Theme, Registry)> {
     let root =
         PathBuf::from(std::env::var("RUSTPRESS_WP_ROOT").unwrap_or_else(|_| DEFAULT_ROOT.into()));
     if !root.join("wp-includes").is_dir() {
-        eprintln!("WordPress files not found at {}, skipping", root.display());
-        assert!(
-            std::env::var_os("RUSTPRESS_REQUIRE_REFERENCE").is_none(),
-            "RUSTPRESS_REQUIRE_REFERENCE is set, so this test must not skip itself"
-        );
-        return None;
+        panic!("WordPress files not found at {}", root.display());
     }
     let url = std::env::var("RUSTPRESS_TEST_DB")
         .unwrap_or_else(|_| "mysql://wordpress:wordpress@127.0.0.1:3306/wordpress".into());
@@ -134,9 +129,10 @@ async fn setup() -> Option<(Site, Theme, Registry)> {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn page_bodies_match_wordpress() {
     let Some((site, theme, registry)) = setup().await else {
-        return;
+        panic!("the reference database or WordPress is not reachable");
     };
     let urls: Vec<String> = match std::env::var("RUSTPRESS_ONLY") {
         Ok(one) => vec![one],

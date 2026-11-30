@@ -1,5 +1,5 @@
 //! End-to-end checks of the HTTP layer against the reference WordPress
-//! (`dev/up.sh`). Skips when the stack is not running.
+//! (`dev/up.sh`). Ignored by plain `cargo test`.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -55,16 +55,11 @@ fn fetch(path: &str) -> std::io::Result<Reference> {
     })
 }
 
-async fn app() -> Option<std::sync::Arc<App>> {
+async fn app() -> std::sync::Arc<App> {
     let root =
         PathBuf::from(std::env::var("RUSTPRESS_WP_ROOT").unwrap_or_else(|_| DEFAULT_ROOT.into()));
     if !root.join("wp-includes").is_dir() || fetch("/").is_err() {
-        eprintln!("reference stack not available, skipping");
-        assert!(
-            std::env::var_os("RUSTPRESS_REQUIRE_REFERENCE").is_none(),
-            "RUSTPRESS_REQUIRE_REFERENCE is set, so this test must not skip itself"
-        );
-        return None;
+        panic!("reference stack not available");
     }
     let config = Config {
         database_url: std::env::var("RUSTPRESS_TEST_DB")
@@ -72,7 +67,9 @@ async fn app() -> Option<std::sync::Arc<App>> {
         wp_root: root,
         ..Config::default()
     };
-    App::new(config).await.ok()
+    App::new(config)
+        .await
+        .expect("RustPress starts on the reference")
 }
 
 async fn get(
@@ -95,8 +92,9 @@ async fn get(
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn pages_have_wordpress_status_and_type() {
-    let Some(app) = app().await else { return };
+    let app = app().await;
     for path in [
         "/",
         "/ueber-uns/",
@@ -122,8 +120,9 @@ async fn pages_have_wordpress_status_and_type() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn head_has_no_body() {
-    let Some(app) = app().await else { return };
+    let app = app().await;
     let (status, headers, body) = get(&app, Method::HEAD, "/ueber-uns/").await;
     assert_eq!(status, StatusCode::OK);
     assert!(headers.contains_key(header::CONTENT_TYPE));
@@ -131,8 +130,9 @@ async fn head_has_no_body() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn static_assets_are_byte_identical() {
-    let Some(app) = app().await else { return };
+    let app = app().await;
     for path in [
         "/wp-includes/blocks/navigation/style.min.css",
         "/wp-content/themes/twentytwentyfive/assets/fonts/manrope/Manrope-VariableFont_wght.woff2",
@@ -147,8 +147,9 @@ async fn static_assets_are_byte_identical() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn private_files_are_not_served() {
-    let Some(app) = app().await else { return };
+    let app = app().await;
     for path in [
         "/wp-config.php",
         "/wp-content/themes/twentytwentyfive/theme.json",
@@ -167,8 +168,9 @@ async fn private_files_are_not_served() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn writes_are_rejected() {
-    let Some(app) = app().await else { return };
+    let app = app().await;
     let request = Request::builder()
         .method(Method::POST)
         .uri("/wp-comments-post.php")
@@ -182,8 +184,9 @@ async fn writes_are_rejected() {
 /// `admin-ajax.php` of a read-only site answers the plugins' actions for visitors; anything else is `wp_die( '0', 400 )`
 /// as in WordPress.
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn read_only_admin_ajax_answers_like_wordpress() {
-    let Some(app) = app().await else { return };
+    let app = app().await;
     let request = Request::builder()
         .method(Method::POST)
         .uri("/wp-admin/admin-ajax.php")
@@ -210,8 +213,9 @@ async fn read_only_admin_ajax_answers_like_wordpress() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn canonical_redirects_are_relative_301s() {
-    let Some(app) = app().await else { return };
+    let app = app().await;
     for (from, to) in [
         ("/testbeitrag-1", "/testbeitrag-1/"),
         ("/?p=5", "/testbeitrag-1/"),
@@ -229,8 +233,9 @@ async fn canonical_redirects_are_relative_301s() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn feeds_are_served_like_wordpress() {
-    let Some(app) = app().await else { return };
+    let app = app().await;
     for (path, content_type) in [
         ("/feed/", "application/rss+xml; charset=UTF-8"),
         (
@@ -250,8 +255,9 @@ async fn feeds_are_served_like_wordpress() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn feeds_support_conditional_get() {
-    let Some(app) = app().await else { return };
+    let app = app().await;
     let (_, headers, _) = get(&app, Method::GET, "/feed/").await;
     let (etag, modified) = (
         headers[header::ETAG].clone(),
@@ -290,15 +296,17 @@ async fn feeds_support_conditional_get() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn unknown_feed_types_are_not_found() {
-    let Some(app) = app().await else { return };
+    let app = app().await;
     let (status, _, _) = get(&app, Method::GET, "/?feed=bogus").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn sitemaps_and_robots_are_byte_identical() {
-    let Some(app) = app().await else { return };
+    let app = app().await;
     for path in [
         "/wp-sitemap.xml",
         "/wp-sitemap-posts-post-1.xml",
@@ -328,8 +336,9 @@ async fn sitemaps_and_robots_are_byte_identical() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn missing_sitemaps_are_regular_404s() {
-    let Some(app) = app().await else { return };
+    let app = app().await;
     for path in [
         "/wp-sitemap-posts-post-9.xml",
         "/wp-sitemap-posts-nope-1.xml",
@@ -354,8 +363,9 @@ async fn missing_sitemaps_are_regular_404s() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn favicon_redirects_like_wordpress() {
-    let Some(app) = app().await else { return };
+    let app = app().await;
     let (status, headers, _) = get(&app, Method::GET, "/favicon.ico").await;
     assert_eq!(status, StatusCode::FOUND);
     assert!(
@@ -367,8 +377,9 @@ async fn favicon_redirects_like_wordpress() {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn rest_api_is_served_like_wordpress() {
-    let Some(app) = app().await else { return };
+    let app = app().await;
     for path in [
         "/wp-json/wp/v2/posts/5",
         "/wp-json/wp/v2/posts?per_page=2&page=2",

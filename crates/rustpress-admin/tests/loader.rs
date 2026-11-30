@@ -5,19 +5,14 @@
 use rustpress_admin::registry::{LoaderEnv, default_scripts, default_styles};
 use serde_json::Value;
 
-fn env() -> Option<LoaderEnv> {
+fn env() -> LoaderEnv {
     let root = std::env::var("RUSTPRESS_TEST_WP_ROOT")
         .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../../wordpress").into());
     let includes = std::path::Path::new(&root).join("wp-includes");
     if !includes.join("script-loader.php").is_file() {
-        eprintln!("no WordPress files at {root}, skipping");
-        assert!(
-            std::env::var_os("RUSTPRESS_REQUIRE_REFERENCE").is_none(),
-            "RUSTPRESS_REQUIRE_REFERENCE is set, so this test must not skip itself"
-        );
-        return None;
+        panic!("no WordPress files at {root}");
     }
-    Some(LoaderEnv {
+    LoaderEnv {
         includes,
         site_url: "http://localhost:8080".into(),
         content_url: "http://localhost:8080/wp-content".into(),
@@ -27,7 +22,7 @@ fn env() -> Option<LoaderEnv> {
         compressed_tinymce: false,
         nonce: None,
         messages: None,
-    })
+    }
 }
 
 fn fixture() -> Value {
@@ -150,8 +145,9 @@ fn extra_differences(actual: &Dependency, expected: &Value) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "needs the WordPress files of the reference (dev/test.sh runs it)"]
 fn scripts_match_the_reference() {
-    let Some(env) = env() else { return };
+    let env = env();
     let scripts = default_scripts(&env);
     let mut missing = Vec::new();
     let mut different = Vec::new();
@@ -200,8 +196,9 @@ fn scripts_match_the_reference() {
 }
 
 #[test]
+#[ignore = "needs the WordPress files of the reference (dev/test.sh runs it)"]
 fn styles_match_the_reference() {
-    let Some(env) = env() else { return };
+    let env = env();
     let styles = default_styles(&env);
     let mut missing = Vec::new();
     let mut different = Vec::new();

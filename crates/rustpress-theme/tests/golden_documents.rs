@@ -1,7 +1,7 @@
 //! Compares the `<head>` essentials of whole documents with the real WordPress:
 //! `<title>`, `<body class>`, and the ids of all `<style>`/`<link>`/`<script>` tags.
 //!
-//! Same prerequisites as `golden_pages.rs`; skips without the reference stack.
+//! Same prerequisites as `golden_pages.rs`; ignored by plain `cargo test`.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -84,6 +84,7 @@ fn head_ids(html: &str) -> Vec<String> {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn documents_match_wordpress() {
     let root =
         PathBuf::from(std::env::var("RUSTPRESS_WP_ROOT").unwrap_or_else(|_| DEFAULT_ROOT.into()));
@@ -93,20 +94,10 @@ async fn documents_match_wordpress() {
         Db::connect(&url, "wp_").await,
         root.join("wp-includes").is_dir(),
     ) else {
-        eprintln!("reference stack not available, skipping");
-        assert!(
-            std::env::var_os("RUSTPRESS_REQUIRE_REFERENCE").is_none(),
-            "RUSTPRESS_REQUIRE_REFERENCE is set, so this test must not skip itself"
-        );
-        return;
+        panic!("reference stack not available");
     };
     if fetch("/").is_err() {
-        eprintln!("WordPress not reachable, skipping");
-        assert!(
-            std::env::var_os("RUSTPRESS_REQUIRE_REFERENCE").is_none(),
-            "RUSTPRESS_REQUIRE_REFERENCE is set, so this test must not skip itself"
-        );
-        return;
+        panic!("WordPress not reachable");
     }
     let site = Site::load_at(db, &root).await.unwrap();
     let theme = Theme::load(&site, &root).await.unwrap();

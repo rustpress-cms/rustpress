@@ -102,22 +102,24 @@ The reference stack, the tools and the working rules are in [AGENTS.md](AGENTS.m
 
 ## Open
 
-**Next, before the public launch (plan of 2026-11-29)**, in this order:
-1. ~~First-run guard rails~~ (done: notice for unsupported themes, `rustpress check` of the WordPress files, CLI).
-2. ~~The site address~~ (done: `WP_HOME`/`WP_SITEURL` of `wp-config.php` and `wp_home`/`wp_siteurl` in the
-   configuration).
-3. ~~Block bindings on the website~~ (done: `process_block_bindings()`, `replace_html()` and the four core sources;
-   the post date block with `datetime`).
-4. ~~A tested quick start~~ (done: `compose.yaml` with the released image and WordPress 7.1.5,
-   `dev/quickstart-test.sh` in the CI job `Docker image`).
-5. ~~Bound SQL parameters~~ (done: no text value is formatted into SQL any more, a test guards it; lints against
-   `unsafe`, `dbg!`, `todo!` and `unimplemented!`).
-6. ~~Documentation~~ (done: `docs/limits.md`, `docs/troubleshooting.md`, `docs/architecture.md`).
-7. ~~The dashboard and the block editor at least as fast as the reference~~ (measured 2026-11-29: faster on every
-   screen and REST request of `dev/admin-bench.sh`; see HISTORY.md).
+**Next, before the public launch (plan of 2026-11-30)**, in this order. The plan of 2026-11-29 (guard rails, the
+site address, block bindings, a tested quick start, bound SQL parameters, documentation, the administration's speed)
+is done; see HISTORY.md.
+1. An honest `cargo test`: ~~the tests that need the reference are `#[ignore]`d instead of passing silently~~ (done;
+   `dev/test.sh` and CI's job `golden` run them with `--include-ignored`); still open: recorded goldens for the
+   layers that need no database (blocks, theme.json, formatting), so that a plain `cargo test` checks them.
+2. Embeds from WordPress's stored oEmbed cache (`_oembed_<md5>` post meta, `oembed_cache` posts).
+3. A compat run with the Theme Unit Test data (separate database).
+4. `rustpress check` scans the content: blocks and shortcodes without an owner, embeds without a cache, Multisite,
+   Polylang.
+5. Small visible differences: the `wp_page_menu()` fallback, the delete form of `users.php`, the double space in
+   remote patterns.
+6. Cleanup: `let _ =` that hide errors, duplicate helpers, the second kses in `core/plugins.rs`.
+7. Launch evidence: a compat run with the release build, the URL counts of README and PLAN, the speed section, the
+   plugin table.
 
-After the launch: phase 4 of the review (below), tests that run without the reference, small visible differences
-(`wp_page_menu()` fallback, the delete form of `users.php`), saving in the Customizer, and what the port requests ask for.
+After the launch: phase 4 of the review (below), saving in the Customizer, a language per request, and what the
+port requests ask for.
 
 
 **Website**

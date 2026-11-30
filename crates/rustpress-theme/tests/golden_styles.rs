@@ -1,7 +1,7 @@
 //! Compares the generated global styles with the `global-styles-inline-css`
 //! of the real WordPress, rule by rule (order-insensitive).
 //!
-//! Same prerequisites as `golden_pages.rs`; skips without the reference stack.
+//! Same prerequisites as `golden_pages.rs`; ignored by plain `cargo test`.
 
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
@@ -81,6 +81,7 @@ fn normalise(rule: &str) -> String {
 }
 
 #[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
 async fn global_styles_match_wordpress() {
     let root =
         PathBuf::from(std::env::var("RUSTPRESS_WP_ROOT").unwrap_or_else(|_| DEFAULT_ROOT.into()));
@@ -90,20 +91,10 @@ async fn global_styles_match_wordpress() {
         Db::connect(&url, "wp_").await,
         root.join("wp-includes").is_dir(),
     ) else {
-        eprintln!("reference stack not available, skipping");
-        assert!(
-            std::env::var_os("RUSTPRESS_REQUIRE_REFERENCE").is_none(),
-            "RUSTPRESS_REQUIRE_REFERENCE is set, so this test must not skip itself"
-        );
-        return;
+        panic!("reference stack not available");
     };
     let Ok(page) = fetch("/ueber-uns/") else {
-        eprintln!("WordPress not reachable, skipping");
-        assert!(
-            std::env::var_os("RUSTPRESS_REQUIRE_REFERENCE").is_none(),
-            "RUSTPRESS_REQUIRE_REFERENCE is set, so this test must not skip itself"
-        );
-        return;
+        panic!("WordPress not reachable");
     };
     let reference =
         style_block(&page, "global-styles-inline-css").expect("global styles in reference page");

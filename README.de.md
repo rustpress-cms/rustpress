@@ -118,10 +118,10 @@ Die Tests vergleichen RustPress mit einem echten WordPress. Dafür gibt es einen
 ```sh
 dev/up.sh     # Container starten
 dev/seed.sh   # Testinhalte anlegen
-cargo test --workspace
+dev/test.sh   # cargo test --workspace, auch mit den Tests, die den Stack brauchen
 ```
 
-Ohne den Stack überspringen sich die Golden-Tests. Unter Windows muss Cargo in PowerShell laufen (Git-Bash's `link.exe` verdeckt den MSVC-Linker).
+Ein einfaches `cargo test --workspace` führt alles aus, was keinen Stack braucht, und meldet die Golden-Tests, die ihn brauchen, als ignoriert; `dev/test.sh` (unter Linux) oder `cargo test --workspace -- --include-ignored` führt sie aus. Unter Windows muss Cargo in PowerShell laufen (Git-Bash's `link.exe` verdeckt den MSVC-Linker).
 
 ### Kompatibilitätslauf
 

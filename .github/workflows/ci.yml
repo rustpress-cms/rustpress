@@ -24,16 +24,13 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # Without the reference WordPress stack the golden tests skip themselves here; the job golden runs them.
+      # The tests that need the reference WordPress stack are #[ignore]d here; the job golden runs them.
       - run: cargo test --workspace --locked
 
   golden:
     name: Golden tests and compat run
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    env:
-      # The tests that compare with WordPress fail instead of skipping themselves when the reference is missing.
-      RUSTPRESS_REQUIRE_REFERENCE: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

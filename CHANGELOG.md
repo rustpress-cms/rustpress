@@ -2,6 +2,11 @@
 
 All notable changes to RustPress. Each release names the WordPress release it follows.
 
+## Unreleased
+
+- **Tests:** the tests that need the reference WordPress are marked as ignored, so a plain `cargo test` no longer
+  reports them as passed; `dev/test.sh` (or `cargo test --workspace -- --include-ignored`) runs them.
+
 ## 0.5.0 (2026-11-29)
 
 Follows WordPress 7.1.5.
