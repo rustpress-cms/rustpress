@@ -66,7 +66,7 @@ mirrors() { # php path, function names...
     for fn in "$@"; do
       [[ $fn == *_* && ${#fn} -gt 8 ]] && grep -rlw "$fn" crates --include=*.rs
     done
-  } 2>/dev/null | sort -u | head -6 | sed 's/.*/`&`/' | paste -sd ' ' -
+  } 2>/dev/null | sort -u | awk 'NR <= 6' | sed 's/.*/`&`/' | paste -sd ' ' -
 }
 
 {
@@ -102,7 +102,7 @@ mirrors() { # php path, function names...
     [[ -z $list ]] && continue
     echo "<details><summary>$group ($(count "$list"))</summary>"
     echo
-    sed 's/^\([A-Z]\)[0-9]*\t\(.*\)$/- \1 `\2`/; s/\t/ → /' <<<"$list" | head -300
+    sed 's/^\([A-Z]\)[0-9]*\t\(.*\)$/- \1 `\2`/; s/\t/ → /' <<<"$list" | awk 'NR <= 300'
     echo
     echo "</details>"
     echo

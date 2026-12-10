@@ -26,7 +26,7 @@ else
     -e WORDPRESS_DB_HOST=127.0.0.1 -e WORDPRESS_DB_USER=wordpress \
     -e WORDPRESS_DB_PASSWORD=wordpress -e WORDPRESS_DB_NAME=$db \
     -v rustpress-wp-soli:/var/www/html --entrypoint bash \
-    docker.io/library/wordpress:latest \
+    "docker.io/library/wordpress:$(tr -d '[:space:]' < "$(dirname "$0")/../WORDPRESS_VERSION")" \
     -c 'sed -i "s/Listen 80/Listen 127.0.0.1:8081/; s/:80>/:8081>/" /etc/apache2/ports.conf /etc/apache2/sites-available/*.conf && exec docker-entrypoint.sh apache2-foreground' >/dev/null
   for _ in $(seq 1 60); do [ -f "$(podman volume inspect rustpress-wp-soli --format '{{.Mountpoint}}')/wp-config.php" ] && break; sleep 1; done
 fi
