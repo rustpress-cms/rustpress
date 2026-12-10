@@ -1964,3 +1964,5 @@ Item 7 of the plan of 2026-11-30.
 - **Release watch.** The daily workflow failed for 7.2 without opening its issue: with 717 changed PHP files the list of
   changed files in `dev/wp-diff.sh` was longer than `head -300`, which closed the pipe, and `pipefail` turned sed's
   broken pipe into an error. The two cut-offs now use `awk 'NR <= n'`, which reads its input to the end.
+- **Dependency audit.** RustSec published five advisories against `lettre` 0.11.24 (RUSTSEC-2026-0665 to -0669, among
+  them header and SMTP command injection); `Cargo.lock` moves to 0.11.26.
