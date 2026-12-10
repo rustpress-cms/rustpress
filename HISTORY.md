@@ -1953,3 +1953,17 @@ Item 7 of the plan of 2026-11-30.
   and the size of the site (the seed), so that anyone can measure again.
 - **Plugin table.** The long paragraph about the native modules in README and README.de.md is a table of plugin,
   release and what the module does.
+
+## WordPress 7.2 broke the reference setup (2026-12-10)
+
+- **Golden job.** WordPress 7.2 came out on 2026-12-08 and `wordpress:latest` moved to it. `dev/up.sh` started the
+  reference from that image, so `dev/seed.sh` installed WordPress 7.2 before `dev/wp-reference.sh` could move the files
+  back to 7.1.5, and the installation activated 7.2's new default theme Ipsum instead of Twenty Twenty-Five
+  (`live_db::reads_options` failed first, on Dependabot's PR #119). `dev/up.sh` and `dev/up-soli.sh` now start the image
+  of the release in `WORDPRESS_VERSION` (`wordpress:7.1.5`), like `compose.yaml` already did.
+- **Release watch.** The daily workflow failed for 7.2 without opening its issue: with 717 changed PHP files the list of
+  changed files in `dev/wp-diff.sh` was longer than `head -300`, which closed the pipe, and `pipefail` turned sed's
+  broken pipe into an error. The two cut-offs now use `awk 'NR <= n'`, which reads its input to the end.
+- **Dependency audit.** RustSec published five advisories against `lettre` 0.11.24 (RUSTSEC-2026-0665 to -0669, among
+  them header and SMTP command injection) and three against `serde_json` 1.0.154 (RUSTSEC-2026-0649, -0650, -0659);
+  `Cargo.lock` moves to `lettre` 0.11.26 and `serde_json` 1.0.157, and `cargo audit` passes again.
