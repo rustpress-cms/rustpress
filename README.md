@@ -45,7 +45,7 @@ Run `rustpress check` with the site's configuration (the same `RUSTPRESS_*` vari
 
 ```text
 $ RUSTPRESS_DATABASE_URL=mysql://user:pass@localhost/wordpress RUSTPRESS_WP_ROOT=/var/www/html rustpress check
-[ok  ] WordPress files 7.1.5: the release RustPress follows
+[ok  ] WordPress files 7.2: the release RustPress follows
 [ok  ] Address: https://example.com (stored in the database; requests for another host are redirected there, define WP_HOME and WP_SITEURL to try the site elsewhere)
 [ok  ] Theme twentytwentyfive: block theme, runs as it is
 [ok  ] Plugin wordpress-seo/wp-seo.php 28.8: native module
@@ -83,20 +83,20 @@ The plugins that people need most are ported next: ask for one with a [port requ
 
 ## Compatibility
 
-`rustpress-compat` crawls a reference WordPress 7.2 and RustPress side by side and compares status, headers and bodies. Latest runs, made with the release build against the seeded reference (`dev/seed.sh`) on 2026-11-30 ([reports](compat/reports)):
+`rustpress-compat` crawls a reference WordPress 7.2 and RustPress side by side and compares status, headers and bodies. Latest runs, made with the release build against the seeded reference (`dev/seed.sh`) on 2026-12-11, Twenty Twenty-Two on 2026-11-30 against 7.1.5 (WordPress 7.2 no longer bundles it) ([reports](compat/reports)):
 
 | Theme | URLs compared | identical | known, documented differences | unexpected |
 |---|---:|---:|---:|---:|
-| Twenty Twenty-Five | 794 | 766 | 28 | **0** |
-| Twenty Twenty-Four | 784 | 765 | 19 | **0** |
-| Twenty Twenty-Three | 788 | 765 | 23 | **0** |
-| Twenty Twenty-Two | 788 | 765 | 23 | **0** |
+| Twenty Twenty-Five | 798 | 770 | 28 | **0** |
+| Twenty Twenty-Four | 788 | 769 | 19 | **0** |
+| Twenty Twenty-Three | 793 | 769 | 24 | **0** |
+| Twenty Twenty-Two (7.1.5) | 788 | 765 | 23 | **0** |
 
 The runs cover what visitors and API clients see: pages, feeds, sitemaps, the REST API, redirects and files. They run RustPress without `allow_writes`; sign-in, `wp-admin`, the installer and the native plugin modules are compared with their own golden tests and scripts in [`dev/`](dev). Accepted differences are listed with their reason in [`compat/known.toml`](compat/known.toml); [compat/reports/README.md](compat/reports/README.md) says which run each report comes from. The times in the reports come from one local run and are no benchmark.
 
 ## Speed
 
-Measured on 2026-11-30 with [`dev/bench.sh`](dev/bench.sh) and [`dev/admin-bench.sh`](dev/admin-bench.sh) on one machine (4 virtual cores, Intel Xeon 2.1 GHz, Linux): the reference WordPress 7.2 in the official `wordpress` image (Apache, PHP 8.3, opcache on, no page cache) and the release build of RustPress, both on the same MariaDB 11 with the small test site of `dev/seed.sh`. Numbers from another machine or a larger site will differ; run the scripts to measure your own.
+Measured on 2026-11-30 with [`dev/bench.sh`](dev/bench.sh) and [`dev/admin-bench.sh`](dev/admin-bench.sh) on one machine (4 virtual cores, Intel Xeon 2.1 GHz, Linux): the reference WordPress 7.1.5 in the official `wordpress` image (Apache, PHP 8.3, opcache on, no page cache) and the release build of RustPress, both on the same MariaDB 11 with the small test site of `dev/seed.sh`. Numbers from another machine or a larger site will differ; run the scripts to measure your own.
 
 | Address | WordPress, 1 client | RustPress, 1 client | WordPress, 8 clients | RustPress, 8 clients |
 |---|---:|---:|---:|---:|

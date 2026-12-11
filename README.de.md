@@ -28,7 +28,7 @@ Unterstützt werden **Block-Themes** (`theme.json` + HTML-Templates; geprüft mi
 
 ```text
 $ RUSTPRESS_DATABASE_URL=mysql://user:pass@localhost/wordpress RUSTPRESS_WP_ROOT=/var/www/html rustpress check
-[ok  ] WordPress files 7.1.5: the release RustPress follows
+[ok  ] WordPress files 7.2: the release RustPress follows
 [ok  ] Address: https://example.com (stored in the database; requests for another host are redirected there, define WP_HOME and WP_SITEURL to try the site elsewhere)
 [ok  ] Theme twentytwentyfive: block theme, runs as it is
 [ok  ] Plugin wordpress-seo/wp-seo.php 28.8: native module
@@ -65,7 +65,7 @@ Fehlt ein Plugin, hilft eine [Port-Anfrage](https://github.com/rustpress-cms/rus
 
 ## Geschwindigkeit
 
-Gemessen am 2026-11-30 mit [`dev/bench.sh`](dev/bench.sh) und [`dev/admin-bench.sh`](dev/admin-bench.sh) auf einer Maschine (4 virtuelle Kerne, Intel Xeon 2,1 GHz, Linux): das Referenz-WordPress 7.2 im offiziellen Image `wordpress` (Apache, PHP 8.3, Opcache an, kein Seiten-Cache) und der Release-Build von RustPress, beide auf derselben MariaDB 11 mit der kleinen Testseite von `dev/seed.sh`. Auf einer anderen Maschine oder mit einer größeren Seite sehen die Zahlen anders aus; mit den Skripten lässt sich selbst messen.
+Gemessen am 2026-11-30 mit [`dev/bench.sh`](dev/bench.sh) und [`dev/admin-bench.sh`](dev/admin-bench.sh) auf einer Maschine (4 virtuelle Kerne, Intel Xeon 2,1 GHz, Linux): das Referenz-WordPress 7.1.5 im offiziellen Image `wordpress` (Apache, PHP 8.3, Opcache an, kein Seiten-Cache) und der Release-Build von RustPress, beide auf derselben MariaDB 11 mit der kleinen Testseite von `dev/seed.sh`. Auf einer anderen Maschine oder mit einer größeren Seite sehen die Zahlen anders aus; mit den Skripten lässt sich selbst messen.
 
 | Adresse | WordPress, 1 Client | RustPress, 1 Client | WordPress, 8 Clients | RustPress, 8 Clients |
 |---|---:|---:|---:|---:|

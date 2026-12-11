@@ -1,17 +1,17 @@
 # Compatibility report: twentytwentyfour
 
-As of: 2026-11-30 13:42 UTC · Reference: WordPress 7.1.5 · Theme: `twentytwentyfour`
+As of: 2026-12-11 13:21 UTC · Reference: WordPress 7.2 · Theme: `twentytwentyfour`
 
-**784 URLs compared: 765 identical, 19 with known differences, 0 with unexpected differences.**
+**788 URLs compared: 769 identical, 19 with known differences, 0 with unexpected differences.**
 
 | Kind | URLs | identical | known | unexpected | Median RustPress | Median WordPress |
 |---|---:|---:|---:|---:|---:|---:|
-| HTML pages | 332 | 329 | 3 | 0 | 23 ms | 75 ms |
-| Feeds | 233 | 233 | 0 | 0 | 8 ms | 22 ms |
-| Sitemaps | 12 | 12 | 0 | 0 | 2 ms | 24 ms |
-| REST-API | 189 | 187 | 2 | 0 | 7 ms | 28 ms |
-| Files | 9 | 0 | 9 | 0 | 0 ms | 0 ms |
-| Other | 9 | 4 | 5 | 0 | 19 ms | 17 ms |
+| HTML pages | 334 | 331 | 3 | 0 | 14 ms | 44 ms |
+| Feeds | 235 | 235 | 0 | 0 | 5 ms | 15 ms |
+| Sitemaps | 12 | 12 | 0 | 0 | 1 ms | 12 ms |
+| REST-API | 189 | 187 | 2 | 0 | 4 ms | 16 ms |
+| Files | 9 | 0 | 9 | 0 | 2 ms | 0 ms |
+| Other | 9 | 4 | 5 | 0 | 10 ms | 9 ms |
 
 ## Unexpected differences
 
@@ -21,7 +21,7 @@ None.
 
 - **Behaviour of the reference's Apache and PHP (empty index.php, 403 for directories and dotfiles, an executed wp-config.php); RustPress only serves assets.**: `/wp-content/` (status), `/wp-content/` (header:expires), `/wp-content/` (header:link), `/wp-includes/` (status), `/wp-includes/` (header:content-type), `/wp-includes/` (header:expires), `/wp-includes/` (header:link), `/.htaccess` (status), `/.htaccess` (header:content-type), `/.htaccess` (header:cache-control), `/.htaccess` (header:expires), `/.htaccess` (header:link) … and 4 more
 - **Pages with the same menu_order have no defined order in MariaDB.**: `/wp-json/wp/v2/pages?parent=0&orderby=menu_order` (bytes)
-- **RustPress deliberately sends Cache-Control: public, max-age=86400 for static files; the reference's Apache sends none.**: `/wp-content/` (header:cache-control), `/wp-includes/` (header:cache-control), `/wp-includes/js/dist/script-modules/interactivity/index.min.js?ver=6a43cba92ed701f32cd9` (header:cache-control), `/wp-content/uploads/2026/10/wordpress-logo.png` (header:cache-control), `/wp-content/themes/twentytwentyfour/assets/images/building-exterior.webp` (header:cache-control), `/wp-content/themes/twentytwentyfour/assets/images/tourist-and-building.webp` (header:cache-control), `/wp-content/themes/twentytwentyfour/assets/images/windows.webp` (header:cache-control), `/wp-includes/js/dist/script-modules/block-library/navigation/view.min.js?ver=1bf28ded04f9f188bdcb` (header:cache-control), `/wp-includes/blocks/navigation/style.min.css?ver=7.1.5` (header:cache-control)
+- **RustPress deliberately sends Cache-Control: public, max-age=86400 for static files; the reference's Apache sends none.**: `/wp-content/` (header:cache-control), `/wp-includes/` (header:cache-control), `/wp-includes/js/dist/script-modules/interactivity/index.min.js?ver=0c838873c424e941c437` (header:cache-control), `/wp-content/uploads/2026/10/wordpress-logo.png` (header:cache-control), `/wp-content/themes/twentytwentyfour/assets/images/building-exterior.webp` (header:cache-control), `/wp-content/themes/twentytwentyfour/assets/images/tourist-and-building.webp` (header:cache-control), `/wp-content/themes/twentytwentyfour/assets/images/windows.webp` (header:cache-control), `/wp-includes/js/dist/script-modules/block-library/navigation/view.min.js?ver=5381c0a3642be76565c7` (header:cache-control), `/wp-includes/blocks/navigation/style.min.css?ver=7.2` (header:cache-control)
 - **The compat run uses RustPress without allow_writes, so sign-in and wp-admin stay closed; XML-RPC and wp-cron.php do not exist. Sign-in and wp-admin are compared with their own scripts in dev/ (login-compare.sh, admin-compare.sh and others).**: `/wp-login.php` (status), `/wp-login.php` (header:link), `/wp-admin/` (status), `/wp-admin/` (header:location), `/wp-admin/` (header:link), `/xmlrpc.php` (status), `/xmlrpc.php` (header:content-type), `/xmlrpc.php` (header:cache-control), `/xmlrpc.php` (header:expires), `/xmlrpc.php` (header:link), `/xmlrpc.php` (header:allow), `/wp-cron.php` (status) … and 2 more
 - **The reference's Apache sends no Cache-Control header for static files; RustPress deliberately sends public, max-age=86400.**: `/readme.html` (header:cache-control), `/license.txt` (header:cache-control)
 - **The route index at /wp-json/ lists only the routes RustPress serves itself (a subset).**: `/wp-json/` (bytes)
