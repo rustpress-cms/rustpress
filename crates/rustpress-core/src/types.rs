@@ -1003,6 +1003,19 @@ impl Types {
         }
     }
 
+    /// `get_post_type_object( $name )->randomable` (7.2): posts, and the types with pages and an archive unless
+    /// their registration says otherwise.
+    pub fn is_randomable(&self, name: &str) -> bool {
+        match name {
+            "post" => true,
+            "page" | "attachment" => false,
+            _ => self
+                .rewrite_types()
+                .iter()
+                .any(|t| !t.taxonomy && t.name == name && t.randomable),
+        }
+    }
+
     pub fn post_type(&self, name: &str) -> Option<&PostTypeInfo> {
         self.post_types.iter().find(|t| t.name == name)
     }

@@ -262,12 +262,14 @@ async fn dynamic_markup(bc: &BlockCtx<'_>, source: &Value) -> Result<Option<Stri
         images_markup.push_str(&render_dynamic_image(bc, id, &context).await?);
     }
     let mut classes = "wp-block-gallery has-nested-images".to_owned();
-    match bc.attrs.get("columns").filter(|v| !v.is_null()) {
-        Some(columns) => classes.push_str(&format!(" columns-{}", images::php_int(columns))),
-        None => classes.push_str(" columns-default"),
-    }
-    if bc.attrs.get("imageCrop").is_none_or(|crop| !is_empty(crop)) {
-        classes.push_str(" is-cropped");
+    if is_flex_layout(bc) {
+        match bc.attrs.get("columns").filter(|v| !v.is_null()) {
+            Some(columns) => classes.push_str(&format!(" columns-{}", images::php_int(columns))),
+            None => classes.push_str(" columns-default"),
+        }
+        if bc.attrs.get("imageCrop").is_none_or(|crop| !is_empty(crop)) {
+            classes.push_str(" is-cropped");
+        }
     }
     let wrapper = bc.wrapper_attributes(&[("class", classes)]);
     Ok(Some(format!(
@@ -276,14 +278,197 @@ async fn dynamic_markup(bc: &BlockCtx<'_>, source: &Value) -> Result<Option<Stri
     )))
 }
 
-/// The unique class and the `--wp--style--unstable-gallery-gap` variable the widths of the images are calculated from.
-fn gap_styles(bc: &BlockCtx<'_>, unique: &str) {
+/// A gallery without a layout type (made before layout variations) or with `flex` uses the Flex layout (7.2).
+fn is_flex_layout(bc: &BlockCtx<'_>) -> bool {
+    match bc
+        .attrs
+        .get("layout")
+        .filter(|l| l.is_object() || l.is_array())
+        .and_then(|l| l.get("type"))
+    {
+        Some(Value::String(t)) => t.is_empty() || t == "flex",
+        _ => true,
+    }
+}
+
+/// `block_core_gallery_is_valid_aspect_ratio()`: `auto` or a number, optionally `/` another one.
+fn is_valid_aspect_ratio(value: Option<&Value>) -> bool {
+    static PATTERN: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let pattern = PATTERN.get_or_init(|| {
+        Regex::new(r"^(auto|\d+(\.\d+)?([ \t\n\r\x0B\f]*/[ \t\n\r\x0B\f]*\d+(\.\d+)?)?)$")
+            .expect("the pattern is valid")
+    });
+    value
+        .and_then(Value::as_str)
+        .is_some_and(|v| pattern.is_match(php_trim(v)))
+}
+
+/// `trim()` with PHP's default characters.
+fn php_trim(value: &str) -> &str {
+    value.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0B'])
+}
+
+type GalleryRule = (String, Vec<(String, String)>, Option<String>);
+
+fn decls(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+    pairs
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect()
+}
+
+/// `block_core_gallery_get_responsive_aspect_ratio_style_rules()`.
+fn responsive_aspect_ratio_rules(
+    selector: &str,
+    viewport: &Value,
+    query: &str,
+) -> Vec<GalleryRule> {
+    let ratio = viewport.get("aspectRatio");
+    if !viewport.is_object() || !is_valid_aspect_ratio(ratio) {
+        return Vec::new();
+    }
+    let ratio = php_trim(ratio.and_then(Value::as_str).unwrap_or_default());
+    let declarations = if ratio == "auto" {
+        decls(&[("aspect-ratio", "revert-layer !important")])
+    } else {
+        vec![
+            ("aspect-ratio".into(), format!("{ratio} !important")),
+            ("object-fit".into(), "cover !important".into()),
+        ]
+    };
+    vec![(
+        format!(
+            "{selector}.wp-block-gallery.has-nested-images figure.wp-block-image:not(#individual-image) img"
+        ),
+        declarations,
+        Some(query.to_owned()),
+    )]
+}
+
+/// `block_core_gallery_get_responsive_flex_style_rules()`.
+fn responsive_flex_rules(selector: &str, viewport: &Value, query: &str) -> Vec<GalleryRule> {
+    if !viewport.is_object() {
+        return Vec::new();
+    }
+    let mut rules = Vec::new();
+    let image = format!(
+        "{selector}.wp-block-gallery.has-nested-images:where(.is-layout-flex) figure.wp-block-image:not(#individual-image)"
+    );
+    let group = Some(query.to_owned());
+    // `is_int( $columns )`: a JSON integer.
+    if let Some(columns) = viewport.get("columns").and_then(Value::as_i64)
+        && viewport
+            .get("columns")
+            .is_some_and(|c| c.is_i64() || c.is_u64())
+        && (1..=8).contains(&columns)
+    {
+        let width = if columns == 1 {
+            "100%".to_owned()
+        } else {
+            format!(
+                "calc((100% - (var(--wp--style--unstable-gallery-gap, 16px) * {})) / {columns})",
+                columns - 1
+            )
+        };
+        rules.push((
+            image.clone(),
+            vec![("width".into(), format!("{width} !important"))],
+            group.clone(),
+        ));
+    }
+    let Some(crop) = viewport.get("imageCrop").and_then(Value::as_bool) else {
+        return rules;
+    };
+    rules.push((
+        image.clone(),
+        if crop {
+            decls(&[
+                ("align-self", "inherit !important"),
+                ("margin-bottom", "0 !important"),
+            ])
+        } else {
+            decls(&[
+                ("align-self", "auto !important"),
+                ("margin-top", "0 !important"),
+                ("margin-bottom", "auto !important"),
+            ])
+        },
+        group.clone(),
+    ));
+    rules.push((
+        format!("{image} > div:not(.components-drop-zone)"),
+        decls(&[(
+            "display",
+            if crop {
+                "flex !important"
+            } else {
+                "block !important"
+            },
+        )]),
+        group.clone(),
+    ));
+    rules.push((
+        format!("{image} > a"),
+        decls(&[(
+            "display",
+            if crop {
+                "flex !important"
+            } else {
+                "inline-block !important"
+            },
+        )]),
+        group.clone(),
+    ));
+    rules.push((
+        format!("{image} a,{image} img"),
+        if crop {
+            decls(&[
+                ("width", "100% !important"),
+                ("flex", "1 0 0% !important"),
+                ("height", "100% !important"),
+                ("object-fit", "cover !important"),
+            ])
+        } else {
+            decls(&[
+                ("width", "auto !important"),
+                ("flex", "0 1 auto !important"),
+                ("height", "auto !important"),
+                ("object-fit", "fill !important"),
+            ])
+        },
+        group,
+    ));
+    rules
+}
+
+/// The unique class of a gallery and its styles: the `--wp--style--unstable-gallery-gap` variable the widths of the
+/// images of a Flex gallery are calculated from, and the rules of its viewports (7.2). Returns the class, if the
+/// gallery needs one.
+fn gallery_styles(bc: &BlockCtx<'_>) -> Option<String> {
     let empty = Value::Null;
     let style = bc
         .attrs
         .get("style")
         .filter(|s| s.is_object())
         .unwrap_or(&empty);
+    let queries = crate::states::viewport_media_queries(
+        bc.env.theme.global_settings().get("viewport"),
+        false,
+    );
+    let has_viewport_aspect_ratio = queries.iter().any(|(breakpoint, _)| {
+        style
+            .get(*breakpoint)
+            .is_some_and(|v| v.is_object() && is_valid_aspect_ratio(v.get("aspectRatio")))
+    });
+    // RustPress assumes `current_theme_supports( 'disable-layout-styles' )` is off, as in the layout support.
+    let gap_styles = is_flex_layout(bc);
+    if !gap_styles && !has_viewport_aspect_ratio {
+        return None;
+    }
+    let unique = bc.env.with_state(|s| s.unique_id("wp-block-gallery-"));
+    let selector = format!(".wp-block-gallery.{unique}");
+    let scope = format!(".{unique}");
+    let property = "--wp--style--unstable-gallery-gap".to_owned();
     let globals = bc
         .env
         .theme
@@ -298,39 +483,48 @@ fn gap_styles(bc: &BlockCtx<'_>, unique: &str) {
             .then(|| spacing.get("blockGap").filter(|v| !v.is_null()).cloned())
     };
     let own_gap = spacing_gap(style);
-    let global_gap = globals
-        .get("spacing")
-        .and_then(|s| s.get("blockGap"))
-        .filter(|v| !v.is_null())
-        .cloned();
-    let gap = gallery_column_gap(match &own_gap {
-        Some(own) => own.as_ref(),
-        None => global_gap.as_ref(),
-    });
-    let selector = format!(".wp-block-gallery.{unique}");
-    let property = "--wp--style--unstable-gallery-gap".to_owned();
-    let mut rules = vec![(gap, None)];
-    for (breakpoint, query) in
-        crate::states::viewport_media_queries(bc.env.theme.global_settings().get("viewport"), false)
-    {
-        let viewport_gap = match (
-            style.get(breakpoint).and_then(spacing_gap),
-            globals.get(breakpoint).and_then(spacing_gap),
-        ) {
-            (Some(gap), _) => gap,
-            (None, Some(gap)) if own_gap.is_none() => gap,
-            _ => continue,
-        };
-        if let Some(gap) = viewport_gap {
-            rules.push((gallery_column_gap(Some(&gap)), Some(query)));
+    let mut rules: Vec<GalleryRule> = Vec::new();
+    if gap_styles {
+        let global_gap = globals
+            .get("spacing")
+            .and_then(|s| s.get("blockGap"))
+            .filter(|v| !v.is_null())
+            .cloned();
+        let gap = gallery_column_gap(match &own_gap {
+            Some(own) => own.as_ref(),
+            None => global_gap.as_ref(),
+        });
+        rules.push((selector.clone(), vec![(property.clone(), gap)], None));
+    }
+    for (breakpoint, query) in &queries {
+        let viewport = style.get(*breakpoint).unwrap_or(&empty);
+        if gap_styles {
+            let viewport_gap = match (
+                spacing_gap(viewport),
+                globals.get(*breakpoint).and_then(spacing_gap),
+            ) {
+                (Some(gap), _) => gap,
+                (None, Some(gap)) if own_gap.is_none() => gap,
+                _ => None,
+            };
+            if let Some(gap) = viewport_gap {
+                rules.push((
+                    selector.clone(),
+                    vec![(property.clone(), gallery_column_gap(Some(&gap)))],
+                    Some(query.clone()),
+                ));
+            }
+            rules.extend(responsive_flex_rules(&scope, viewport, query));
         }
+        rules.extend(responsive_aspect_ratio_rules(&scope, viewport, query));
     }
     bc.env.with_state(|s| {
-        for (gap, query) in rules {
+        for (selector, declarations, query) in rules {
             s.block_supports_css
-                .add(&selector, &[(property.clone(), gap)], query.as_deref());
+                .add(&selector, &declarations, query.as_deref());
         }
     });
+    Some(unique)
 }
 
 /// `shuffle()` of the image blocks of a gallery with `randomOrder`.
@@ -440,12 +634,12 @@ pub(super) async fn gallery(bc: &BlockCtx<'_>) -> Result<String> {
             None => return Ok(String::new()),
         }
     }
-    let unique = bc.env.with_state(|s| s.unique_id("wp-block-gallery-"));
-    if let Some(mut editor) = TagEditor::first(&content) {
+    if let Some(unique) = gallery_styles(bc)
+        && let Some(mut editor) = TagEditor::first(&content)
+    {
         editor.add_class(&unique);
         content = editor.finish();
     }
-    gap_styles(bc, &unique);
     if bc
         .attrs
         .get("randomOrder")
@@ -482,6 +676,17 @@ mod tests {
             gallery_column_gap(Some(&json!("calc(1em)"))),
             GALLERY_FALLBACK_GAP
         );
+    }
+
+    #[test]
+    fn only_numeric_aspect_ratios_are_valid() {
+        for ok in ["auto", "16/9", " 4 / 3 ", "1.5", "2.39/1"] {
+            assert!(is_valid_aspect_ratio(Some(&json!(ok))), "{ok}");
+        }
+        for bad in ["x; color:red", "16/9}", "-1", "", "4/"] {
+            assert!(!is_valid_aspect_ratio(Some(&json!(bad))), "{bad}");
+        }
+        assert!(!is_valid_aspect_ratio(Some(&json!(1))));
     }
 
     #[test]
