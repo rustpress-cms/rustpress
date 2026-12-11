@@ -517,6 +517,8 @@ pub struct Assets {
     pub inline: Vec<(String, String, String)>,
     /// The screen runs the block editor: its script modules (math blocks, routing) are loaded too.
     pub editor_modules: bool,
+    /// The script modules of the entity actions and fields (`wp-editor` is enqueued), imported dynamically.
+    pub entity_modules: Vec<String>,
     /// The site editor enqueues the router before the math module.
     pub route_first: bool,
     /// The command palette was enqueued before the editor: the router, which it needs, leads the import map.
@@ -835,6 +837,7 @@ fn script_modules(
     editor: bool,
     route: RoutePlace,
     boot: Option<&Boot>,
+    entity_modules: &[String],
 ) -> String {
     let root = env.loader.site_url.trim_end_matches('/').to_owned();
     let includes = &env.loader.includes;
@@ -861,6 +864,33 @@ fn script_modules(
             RoutePlace::BeforeMath => imports.insert(imports.len() - 1, entry),
             RoutePlace::End => imports.push(entry),
             RoutePlace::Start => imports.insert(0, entry),
+        }
+        // The module dependencies of `wp-editor` follow the router; what they import statically comes last.
+        let at = imports
+            .iter()
+            .position(|(id, _)| id == "@wordpress/route")
+            .map_or(imports.len(), |i| i + 1);
+        let mut statics: Vec<String> = Vec::new();
+        for (offset, id) in entity_modules.iter().enumerate() {
+            let path = id.trim_start_matches("@wordpress/");
+            imports.insert(at + offset, (id.clone(), url(path)));
+            for dependency in asset_module_dependencies(
+                includes,
+                &format!("js/dist/script-modules/{path}.min.asset.php"),
+            ) {
+                if !statics.contains(&dependency) && !entity_modules.contains(&dependency) {
+                    statics.push(dependency);
+                }
+            }
+        }
+        for dependency in statics {
+            if !imports.iter().any(|(id, _)| *id == dependency) {
+                let src = url(&format!(
+                    "{}/index",
+                    dependency.trim_start_matches("@wordpress/")
+                ));
+                imports.push((dependency, src));
+            }
         }
     }
     // The modules of a boot page: the router first, the routes after the boot module, then what boot depends on.
@@ -1063,6 +1093,7 @@ fn frame_page(
             RoutePlace::End
         },
         assets.boot.as_ref(),
+        &assets.entity_modules,
     ));
     out.push_str(page.footer_styles);
     out.push_str(page.footer_scripts);
@@ -1298,6 +1329,7 @@ fn customize_document(env: &ChromeEnv<'_>, assets: &Assets, parts: &CustomizePar
                 RoutePlace::End
             },
             None,
+            &assets.entity_modules,
         ));
         out.push_str(&footer_styles);
         out.push_str(&footer_scripts);
@@ -2052,6 +2084,7 @@ pub fn render(env: &ChromeEnv<'_>, screen: &Screen, content: &str, assets: &Asse
             RoutePlace::End
         },
         assets.boot.as_ref(),
+        &assets.entity_modules,
     );
     // `print_a11y_script_module_html()`: the live regions, when `@wordpress/a11y` is in the import map.
     let a11y = modules.contains("\"@wordpress/a11y\":");

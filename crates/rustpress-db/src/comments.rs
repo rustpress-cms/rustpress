@@ -180,7 +180,7 @@ impl Db {
     /// `get_lastcommentmodified( 'GMT' )`.
     pub async fn last_comment_modified_gmt(&self) -> Result<Option<String>> {
         let sql = format!(
-            "SELECT CAST(comment_date_gmt AS CHAR) FROM {} WHERE comment_approved = '1' ORDER BY comment_date_gmt DESC LIMIT 1",
+            "SELECT CAST(comment_date_gmt AS CHAR) FROM {} WHERE comment_approved = '1' AND comment_type NOT IN ( 'note', 'reaction' ) ORDER BY comment_date_gmt DESC LIMIT 1",
             self.prefix.table("comments")
         );
         Ok(sqlx::query_scalar(AssertSqlSafe(sql))
@@ -196,10 +196,10 @@ impl Db {
         let select = format!("SELECT {COMMENT_COLUMNS} FROM {comments}");
         let sql = match post_id {
             Some(_) => format!(
-                "{select} WHERE comment_post_ID = ? AND comment_approved = '1' AND {comments}.comment_type != 'note' ORDER BY comment_date_gmt DESC LIMIT {limit}"
+                "{select} WHERE comment_post_ID = ? AND comment_approved = '1' AND {comments}.comment_type NOT IN ( 'note', 'reaction' ) ORDER BY comment_date_gmt DESC LIMIT {limit}"
             ),
             None => format!(
-                "{select} JOIN {posts} ON ( {comments}.comment_post_ID = {posts}.ID ) WHERE ( post_status = 'publish' OR ( post_status = 'inherit' AND post_type = 'attachment' ) ) AND comment_approved = '1' AND {comments}.comment_type != 'note' ORDER BY comment_date_gmt DESC LIMIT {limit}"
+                "{select} JOIN {posts} ON ( {comments}.comment_post_ID = {posts}.ID ) WHERE ( post_status = 'publish' OR ( post_status = 'inherit' AND post_type = 'attachment' ) ) AND comment_approved = '1' AND {comments}.comment_type NOT IN ( 'note', 'reaction' ) ORDER BY comment_date_gmt DESC LIMIT {limit}"
             ),
         };
         let mut query = sqlx::query_as(AssertSqlSafe(sql));
@@ -218,7 +218,7 @@ impl Db {
     ) -> Result<Vec<Comment>> {
         let table = self.prefix.table("comments");
         let mut qb = crate::sql::Sql::new(format!(
-            "SELECT {COMMENT_COLUMNS} FROM {table} WHERE comment_approved = '1' AND comment_type != 'note' AND comment_post_ID IN (SELECT p.ID"
+            "SELECT {COMMENT_COLUMNS} FROM {table} WHERE comment_approved = '1' AND comment_type NOT IN ( 'note', 'reaction' ) AND comment_post_ID IN (SELECT p.ID"
         ));
         posts.push_filters(&mut qb, self);
         qb.push(format!(") ORDER BY comment_date_gmt DESC LIMIT {limit}"));

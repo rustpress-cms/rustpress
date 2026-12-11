@@ -2032,6 +2032,45 @@ against the branch; this entry is the part of the front end, the fixtures and th
 - **Not followed yet** (listed in PLAN.md): `data-wp-html` and island namespaces of the Interactivity API, theme.json
   pseudo elements and form element states, the `reaction` avatar type, custom navigation overlays.
 
+## WordPress 7.2: new REST routes and abilities (2026-12-11)
+
+Part of the move to WordPress 7.2 (issue #121), compared with a 7.2 reference.
+
+- **Entity fields and actions.** `wp/v2/entity-fields` and `wp/v2/entity-actions` port the two controllers and
+  `WP_Entity_Fields_Registry` / `WP_Entity_Actions_Registry` (`edit/entities.rs`). The core definitions of
+  `wp-includes/build/scripts/core-fields` and `core-actions` are generated into `entity_definitions.json` by
+  `dev/gen-entity-definitions.sh`; what a post type supports, its formats and capabilities decide what applies, as in
+  WordPress. Visitors now get the 401 of WordPress for these routes and `wp/v2/view-config` instead of a 404.
+  `dev/rest-entities-compare.py` (visitor, administrator, editor, subscriber): 232 of 232 answers equal.
+- **Abilities.** `required_capabilities` and the list parameter `has_required_capabilities`; the run route no longer
+  applies `_fields`/`_embed` (`data_processing => false`); input goes through `WP_Ability::prepare_input()`, for which
+  `rest_validate_value_from_schema()` and `rest_sanitize_value_from_schema()` are ported (`schema.rs`). New abilities
+  `core/settings-get` (with `page_for_privacy_policy`, also new in `wp/v2/settings`), `core/users-query`
+  (`abilities_users.rs`) and `core/content-query` (`abilities_content.rs`), and the category `content`.
+  `dev/rest-abilities-compare.py`: 320 of 320 answers equal. `wp_block` supports `author` in 7.2.
+- **Index and schemas** come from the 7.2 reference (`dev/gen-rest-index.py`, `dev/gen-rest-schemas.py`); the locale
+  enum of the users routes keeps the four languages of the earlier recording. `golden_rest` gained the visitor answers
+  of the new routes.
+- **Editor.** The post and site editors import the script modules of the entity actions and fields (with
+  `@wordpress/a11y` and its live regions) and preload `entity-actions` and `entity-fields` for their post types
+  (`_wp_add_entity_*_modules_to_editor_script()`, `_wp_add_entity_preload_paths()`).
+- **Comments.** `status` is a list (`sanitize_comment_statuses()`), `parent` items must be 0 or more, and the new
+  `reaction` type is left out by default like `note`, also in `WP_Query`'s comment SQL, the comment counts of posts and
+  `get_lastcommentmodified()`. Notes carry a `reaction_summary` (`prefetch_reaction_summaries()`); the edit context
+  has the `wp:action-trash` link. Reactions are created only for oneself, on an open note of the same post, with a
+  known emoji key and once (409 otherwise); they can't be updated, and only their author deletes them while the
+  thread is open. In `rustpress-content`, trashing a note trashes its approved reactions and, for a top-level note,
+  its replies (recorded in `_wp_trash_meta_children` and restored with it); deleting a note deletes its reactions.
+  `wp_update_comment_count_now()` now also leaves out notes, which RustPress had counted since 7.1.
+  `dev/rest-comments-compare.py` 486 of 486 and `dev/rest-comments-write-compare.py` 216 of 216 answers and rows
+  equal (the write script gained the reaction, reply, move and untrash steps; its ID normalization skips the avatar
+  sizes).
+- **Posts and pages.** `get_available_actions()` adds `action-trash`, and for published pages that are neither the
+  homepage nor the posts page `action-set-homepage` and `action-set-posts-page`. Revisions use
+  `WP_REST_Revision_Meta_Fields`; the answers were already equal (only `footnotes` is revisioned).
+- **Not yet:** the `edit` context of media (`edit_root` and the older fields RustPress never had) and a check of the
+  new strings in de_DE.
+
 
 ## WordPress 7.2 in the administration (2026-12-11)
 

@@ -8,6 +8,7 @@ mod block_types;
 mod caps;
 mod comments;
 mod editor;
+mod entities;
 mod export;
 mod fonts;
 mod health;
@@ -131,6 +132,11 @@ pub struct Args {
 }
 
 impl Args {
+    /// The arguments of a GET request: its query string.
+    pub(crate) fn from_query(params: &Params) -> Self {
+        Self::new(params, &Body::None)
+    }
+
     fn new(params: &Params, body: &Body) -> Self {
         let mut map = Map::new();
         for key in params_keys(params) {
@@ -491,6 +497,10 @@ impl Rest<'_> {
                 .await
                 .map(Some),
             ["wp", "v2", "view-config"] if get => self.view_config(&args).await.map(Some),
+            ["wp", "v2", "entity-fields"] if get => self.entity_route(true, &args).await.map(Some),
+            ["wp", "v2", "entity-actions"] if get => {
+                self.entity_route(false, &args).await.map(Some)
+            }
             ["wp", "v2", "icons", ..] | ["wp", "v2", "icon-collections", ..] if get => {
                 Ok(Some(self.icons_route(&segments, &args)))
             }

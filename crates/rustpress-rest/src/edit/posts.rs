@@ -403,7 +403,7 @@ impl Rest<'_> {
         Ok((template, generated))
     }
 
-    /// The `wp:action-*` links and the `targetHints` of the `self` link.
+    /// The `wp:action-*` links (`get_available_actions()`) and the `targetHints` of the `self` link.
     fn add_action_links(&self, links: &mut Value, post: &Post, kind: Kind<'_>, edit_context: bool) {
         let Value::Object(map) = links else { return };
         let href = self.rest_url(&format!("wp/v2/{}/{}", kind.base(), post.id));
@@ -441,6 +441,21 @@ impl Rest<'_> {
             && (!matches!(kind, Kind::Custom(_)) || self.supports(kind, "author"))
         {
             action("assign-author");
+        }
+        // 7.2: `action-trash` (`rest_{$post_type}_trashable` keeps `EMPTY_TRASH_DAYS > 0`; attachments would also
+        // need `MEDIA_TRASH`, which is off), and the homepage and posts page actions of published pages.
+        if post.post_status != "trash"
+            && post.post_type != "attachment"
+            && self.can_delete_post(post)
+        {
+            action("trash");
+        }
+        if kind.name() == "page" && post.post_status == "publish" && self.can("manage_options") {
+            let settings = &self.site.settings;
+            if settings.page_on_front != post.id && settings.page_for_posts != post.id {
+                action("set-homepage");
+                action("set-posts-page");
+            }
         }
         for tax in self.taxonomies_of(kind.name()) {
             let manage = match tax.name.as_str() {

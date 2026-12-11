@@ -150,7 +150,7 @@ impl PostQuery {
             .push(db.prefix.table("posts"))
             .push(" p WHERE 1 = 1");
         push_in(qb, "p.post_type", &self.post_types);
-        if self.statuses.iter().any(|s| s == "publish")
+        if !self.statuses.is_empty()
             && (!self.private_types.is_empty() || self.private_author.is_some())
         {
             // `WP_Query::get_posts()` for a signed-in viewer: `OR post_status = 'private'` where they may read it.

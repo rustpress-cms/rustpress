@@ -6,6 +6,7 @@ use serde_json::{Map, Value, json};
 use crate::edit::Args;
 use crate::error::{Msg, RestError};
 use crate::params::Params;
+use crate::schema::{php_empty, rest_is_object, rest_sanitize_object};
 use crate::util::{LinkParams, link_header_with};
 use crate::{Outcome, Resp, Rest, Result};
 
@@ -134,13 +135,10 @@ impl Rest<'_> {
                 if !self.can("read") {
                     return Ok(Err(denied()));
                 }
-                match items("abilities")
-                    .iter()
-                    .find(|a| a["name"] == name.as_str())
-                {
+                match self.ability(&name) {
                     Some(ability) => {
                         let context = params.get("context").unwrap_or("view");
-                        let mut resp = Resp::item(self.ability_json(ability, context));
+                        let mut resp = Resp::item(self.ability_json(&ability, context));
                         resp.allow = Some("GET".to_owned());
                         Ok(Ok(resp))
                     }
@@ -203,8 +201,24 @@ impl Rest<'_> {
         };
         let category = params.get("category").unwrap_or_default();
         let namespace = params.get("namespace").unwrap_or_default();
-        let selected: Vec<&Value> = items("abilities")
+        let has_required = params
+            .get("has_required_capabilities")
+            .is_some_and(|v| crate::schema::rest_sanitize_boolean(&Value::from(v)));
+        let all: Vec<Value> = items("abilities")
             .iter()
+            .filter_map(|a| self.ability(a["name"].as_str().unwrap_or_default()))
+            .collect();
+        let selected: Vec<&Value> = all
+            .iter()
+            .filter(|a| {
+                !has_required
+                    || a["required_capabilities"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .all(|c| self.can(c))
+            })
             .filter(|a| {
                 (category.is_empty() || a["category"] == category)
                     && (namespace.is_empty()
@@ -249,6 +263,7 @@ impl Rest<'_> {
                 "label",
                 "description",
                 "category",
+                "required_capabilities",
                 "input_schema",
                 "output_schema",
                 "meta",
@@ -309,7 +324,7 @@ impl Rest<'_> {
         args: &Args,
         params: &Params,
     ) -> Result<Outcome> {
-        let Some(ability) = items("abilities").iter().find(|a| a["name"] == name) else {
+        let Some(ability) = self.ability(name) else {
             return Ok(Err(RestError::new(
                 "rest_ability_not_found",
                 "Ability not found.",
@@ -342,107 +357,216 @@ impl Rest<'_> {
                 405,
             )));
         }
-        let input = if matches!(method, "GET" | "DELETE") {
+        // `get_input_from_request()`: the `input` of the query string, or of the JSON body.
+        let raw = if matches!(method, "GET" | "DELETE") {
             query_input(params.raw())
         } else {
             args.map.get("input").cloned()
         };
-        let fields = match self.validate_ability_input(name, ability, input) {
-            Ok(fields) => fields,
-            Err(reason) => {
-                let message = Msg::new("Ability \"%1$s\" has invalid input. Reason: %2$s")
-                    .with(&[name, &reason]);
-                return Ok(Err(RestError::new("ability_invalid_input", message, 400)));
+        let input = match self.prepare_ability_input(name, &ability, raw) {
+            Ok(input) => input,
+            Err(message) => {
+                return Ok(Err(RestError::new("ability_invalid_input", &message, 400)));
             }
         };
-        let allowed = match name {
-            "core/get-user-info" => self.user().is_some(),
-            _ => self.can("manage_options"),
-        };
-        if !allowed {
+        if !self.ability_permitted(name, &ability, &input) {
             return Ok(Err(self.forbidden(
                 "rest_ability_cannot_execute",
                 "Sorry, you are not allowed to execute this ability.",
             )));
         }
-        let all: Vec<(String, Value)> = match name {
-            "core/get-site-info" => self.site_info(),
-            "core/get-user-info" => self.user_info().await?,
-            "core/get-environment-info" => self.environment_info().await?,
-            _ => {
-                return Ok(Err(RestError::new(
-                    "rest_ability_not_found",
-                    "Ability not found.",
-                    404,
-                )));
+        let input = rest_sanitize_object(&input);
+        let result = match name {
+            "core/get-site-info" => Ok(self.pick_fields(self.site_info(), &input, true)),
+            "core/get-user-info" => Ok(self.pick_fields(self.user_info().await?, &input, false)),
+            "core/get-environment-info" => {
+                Ok(self.pick_fields(self.environment_info().await?, &input, false))
             }
+            "core/settings-get" => Ok(self.settings_get(&input)),
+            "core/users-query" => self.users_query(&input).await?,
+            "core/content-query" => self.content_query(&input).await?,
+            _ => Err(RestError::new(
+                "rest_ability_not_found",
+                "Ability not found.",
+                404,
+            )),
         };
-        let mut out = Map::new();
-        if fields.is_empty() {
-            out.extend(all);
-        } else {
-            for field in &fields {
-                if let Some((_, value)) = all.iter().find(|(k, _)| k == field) {
-                    out.insert(field.clone(), value.clone());
-                }
-            }
-        }
-        let mut resp = Resp::item(Value::Object(out));
+        let mut resp = match result {
+            Ok(data) => Resp::item(data),
+            Err(error) => return Ok(Err(error)),
+        };
         resp.allow = Some("GET, POST, PUT, PATCH, DELETE".to_owned());
         Ok(Ok(resp))
     }
 
-    /// `WP_Ability::validate_input()` for the schemas of the core abilities (`fields`, a list of the names of the
-    /// output): the fields asked for, or the reason the input is not valid.
-    fn validate_ability_input(
-        &self,
-        _name: &str,
-        ability: &Value,
-        input: Option<Value>,
-    ) -> std::result::Result<Vec<String>, String> {
-        let schema = &ability["input_schema"];
-        let Some(input) = input else {
-            return Ok(Vec::new());
-        };
-        let Value::Object(map) = &input else {
-            return Err("input is not of type object.".to_owned());
-        };
-        let properties = schema["properties"].as_object();
-        let mut fields = Vec::new();
-        for (key, value) in map {
-            if !properties.is_some_and(|p| p.contains_key(key)) {
-                return Err(format!("{key} is not a valid property of Object."));
+    /// A registered ability, with the parts of its schemas that depend on the site.
+    fn ability(&self, name: &str) -> Option<Value> {
+        let mut ability = items("abilities")
+            .iter()
+            .find(|a| a["name"] == name)?
+            .clone();
+        if name == "core/users-query" {
+            // `get_users_query_input_schema()`: the roles and the publicly viewable post types of the site.
+            let roles: Vec<Value> = self.role_names().into_iter().map(Value::from).collect();
+            let types: Vec<Value> = self
+                .viewable_post_types()
+                .into_iter()
+                .map(Value::from)
+                .collect();
+            let filter = "/input_schema/properties/where/properties";
+            if let Some(list) = ability.pointer_mut(&format!("{filter}/roles/items/enum")) {
+                *list = Value::Array(roles);
             }
-            if key == "fields" {
-                let list: Vec<String> = match value {
-                    Value::Array(items) => items
-                        .iter()
-                        .map(|v| v.as_str().unwrap_or_default().to_owned())
-                        .collect(),
-                    Value::String(s) => s
-                        .split([',', ' '])
-                        .filter(|p| !p.is_empty())
-                        .map(str::to_owned)
-                        .collect(),
-                    _ => return Err("input[fields] is not of type array.".to_owned()),
-                };
-                let allowed: Vec<&str> = schema["properties"]["fields"]["items"]["enum"]
-                    .as_array()
-                    .map(|a| a.iter().filter_map(Value::as_str).collect())
-                    .unwrap_or_default();
-                for (i, item) in list.iter().enumerate() {
-                    if !allowed.contains(&item.as_str()) {
-                        let param = format!("input[fields][{i}]");
-                        return Err(Msg::new("%1$s is not one of %2$l.")
-                            .with(&[&param])
-                            .with_list(&allowed)
-                            .render(self.site));
-                    }
-                }
-                fields = list;
+            if let Some(list) =
+                ability.pointer_mut(&format!("{filter}/has_published_posts/anyOf/1/items/enum"))
+            {
+                *list = Value::Array(types);
             }
         }
-        Ok(fields)
+        Some(ability)
+    }
+
+    /// `array_keys( wp_roles()->roles )`: the roles of the site in their order.
+    pub(crate) fn role_names(&self) -> Vec<String> {
+        let key = format!("{}user_roles", self.site.db.table_prefix());
+        let Some(raw) = self.site.options.get(&key) else {
+            return Vec::new();
+        };
+        match rustpress_phpser::unserialize(raw.as_bytes()) {
+            Ok(rustpress_phpser::Value::Array(items)) => items
+                .iter()
+                .map(|(k, _)| match k {
+                    rustpress_phpser::Key::Str(s) => String::from_utf8_lossy(s).into_owned(),
+                    rustpress_phpser::Key::Int(i) => i.to_string(),
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// `get_post_types()` filtered by `is_post_type_viewable()`, in the order of registration.
+    pub(crate) fn viewable_post_types(&self) -> Vec<String> {
+        let mut names: Vec<String> = ["post", "page", "attachment"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        names.extend(self.site.types.post_types.iter().map(|t| t.name.clone()));
+        names.dedup();
+        names
+            .into_iter()
+            .filter(|n| self.site.is_post_type_viewable(n))
+            .collect()
+    }
+
+    /// `WP_Ability::prepare_input()`: the default of the schema for no input, then `validate_input()` and
+    /// `sanitize_input()`. The error is the message of `ability_invalid_input`.
+    fn prepare_ability_input(
+        &self,
+        name: &str,
+        ability: &Value,
+        input: Option<Value>,
+    ) -> std::result::Result<Value, String> {
+        let schema = &ability["input_schema"];
+        let input = match input {
+            // An empty default is PHP's `array()` (served as `{}`).
+            None | Some(Value::Null) => match schema.get("default") {
+                Some(default)
+                    if *default == rustpress_blocks::php_json::empty_object()
+                        || default.as_object().is_some_and(Map::is_empty) =>
+                {
+                    Value::Array(Vec::new())
+                }
+                Some(default) => default.clone(),
+                None => Value::Null,
+            },
+            Some(input) => input,
+        };
+        let invalid = |reason: &str| {
+            Msg::new("Ability \"%1$s\" has invalid input. Reason: %2$s")
+                .with(&[name, reason])
+                .render(self.site)
+        };
+        if let Err(error) = crate::schema::validate(self.site, &input, schema, "input") {
+            return Err(invalid(&error.message));
+        }
+        if input.is_null() {
+            return Ok(input);
+        }
+        let sanitized = crate::schema::sanitize(self.site, &input, schema, "input")
+            .map_err(|error| invalid(&error.message))?;
+        if sanitized != input
+            && let Err(error) = crate::schema::validate(self.site, &sanitized, schema, "input")
+        {
+            return Err(invalid(&error.message));
+        }
+        Ok(sanitized)
+    }
+
+    /// `WP_Ability::check_permissions()`: the required capabilities, then the permission callback.
+    fn ability_permitted(&self, name: &str, ability: &Value, input: &Value) -> bool {
+        let required = ability["required_capabilities"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str);
+        for capability in required {
+            if !self.can(capability) {
+                return false;
+            }
+        }
+        let input = rest_sanitize_object(input);
+        match name {
+            "core/get-user-info" => self.user().is_some(),
+            "core/users-query" => {
+                if self.user().is_none() {
+                    return false;
+                }
+                let where_ = match input.get("where") {
+                    None => Map::new(),
+                    Some(w) if rest_is_object(w) => rest_sanitize_object(w),
+                    Some(_) => Map::new(),
+                };
+                let empty = |key: &str| where_.get(key).is_none_or(php_empty);
+                (empty("roles") && empty("usernames")) || self.can("list_users")
+            }
+            "core/content-query" => self.content_query_permitted(&input),
+            _ => true,
+        }
+    }
+
+    /// The `fields` of the input of the abilities of 6.9: all of them when none are asked for. `get-site-info`
+    /// lists them in the order asked for, the others in their own order (`array_intersect_key()`).
+    fn pick_fields(
+        &self,
+        all: Vec<(String, Value)>,
+        input: &Map<String, Value>,
+        request_order: bool,
+    ) -> Value {
+        let requested: Vec<String> = input
+            .get("fields")
+            .map(crate::schema::rest_sanitize_array)
+            .unwrap_or_default()
+            .iter()
+            .map(crate::schema::php_string)
+            .collect();
+        let mut out = Map::new();
+        if requested.is_empty() {
+            out.extend(all);
+        } else if request_order {
+            for key in &requested {
+                if let Some((_, value)) = all.iter().find(|(k, _)| k == key) {
+                    out.insert(key.clone(), value.clone());
+                }
+            }
+        } else {
+            // `array_intersect_key( $all, array_flip( $requested ) )`: in the order of all fields.
+            for (key, value) in all {
+                if requested.contains(&key) {
+                    out.insert(key, value);
+                }
+            }
+        }
+        Value::Object(out)
     }
 
     fn site_info(&self) -> Vec<(String, Value)> {

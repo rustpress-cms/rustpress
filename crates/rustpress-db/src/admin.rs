@@ -351,7 +351,7 @@ impl Db {
     /// `get_comments( array( 'post_id' => $id, 'count' => true ) )`: approved and waiting comments of all types but notes.
     pub async fn comment_count_all_types(&self, post_id: u64) -> Result<u64> {
         let sql = format!(
-            "SELECT COUNT(*) FROM {} WHERE comment_post_ID = ? AND comment_approved IN ('0', '1') AND comment_type != 'note'",
+            "SELECT COUNT(*) FROM {} WHERE comment_post_ID = ? AND comment_approved IN ('0', '1') AND comment_type NOT IN ( 'note', 'reaction' )",
             self.prefix.table("comments")
         );
         let count: i64 = sqlx::query_scalar(AssertSqlSafe(sql))
