@@ -1967,3 +1967,36 @@ Item 7 of the plan of 2026-11-30.
 - **Dependency audit.** RustSec published five advisories against `lettre` 0.11.24 (RUSTSEC-2026-0665 to -0669, among
   them header and SMTP command injection) and three against `serde_json` 1.0.154 (RUSTSEC-2026-0649, -0650, -0659);
   `Cargo.lock` moves to `lettre` 0.11.26 and `serde_json` 1.0.157, and `cargo audit` passes again.
+
+## WordPress 7.2 (2026-12-11)
+
+Issue #121. yoshi chose a long-lived branch `wp-7.2` with the work split into parts, each with its own pull request
+against the branch; this entry is the part of the front end, the fixtures and the compat run.
+
+- **Version and reference.** `WORDPRESS_VERSION` is 7.2; `dev/seed.sh` installs with `WP_DEFAULT_THEME=twentytwentyfive`
+  so that 7.2's new default theme Ipsum does not replace the fixtures' theme. Sitemaps have no XSL stylesheets any
+  more. `dev/canonical_oracle.sh` is the Linux twin of the PowerShell oracle.
+- **Random content.** The `random` query var, `/random/` rewrite rules for `randomable` post types and the redirect
+  of `WP::handle_random()`. The pick itself is random, so the compat run compares only the redirect status.
+- **Block parser.** `parse_blocks()` runs on `WP_Block_Processor` in 7.2; the delimiter scan follows its
+  `next_delimiter()`, and the parser fixtures were re-recorded.
+- **Blocks.** Icon block and the icons REST, excerpts (list wrappers, footnotes removed through the HTML API), tabs,
+  gallery layouts and viewport styles, post navigation link, cover (video directives and module, numeric focal
+  points), button (background on the link), search (dimensions, shadow, gradient), navigation (submenu flag reset,
+  empty inner markup), video (autoplay through the `core/video` interactivity module), playlist (tracks need `src`),
+  image lightbox overlay, comment avatar shadow, post excerpt more text, term name, categories of unknown taxonomies.
+- **Block supports.** States and viewport custom CSS (`:hover` and friends, `@media` keys), layout (block gap
+  sanitizing, orientation overrides per viewport, grid gaps, child layout casts), position per viewport, the new
+  background support with `backgroundClip`, text shadow presets and values, fit text (module and directives), colors
+  without `has-background` when clipping to text. `safecss_filter_attr()` allows the new properties (background-clip,
+  text fill, text-shadow, anchor positioning).
+- **Global styles and scripts.** Text-shadow presets, split block gaps in block nodes, background clip declarations,
+  kebab-cased preset slugs in custom properties, the align margins of 7.2. Script modules other than the low-priority
+  ones print in the head without `fetchpriority`; jQuery Migrate is 3.6.0, now read from `script-loader.php` in block
+  themes and embeds too.
+- **Checked.** Comparisons of block markup for every changed block (published, compared, deleted),
+  `dev/block-states-compare.py` (runs on Linux now), the theme and block goldens. The compat run against 7.2 before
+  the kses part: 798 URLs, 701 identical; the unexpected differences were jQuery Migrate (fixed) and the attribute
+  order and `<br>` of the new `wp_kses()` (post terms, testimonial patterns), which the kses part covers.
+- **Not followed yet** (listed in PLAN.md): `data-wp-html` and island namespaces of the Interactivity API, theme.json
+  pseudo elements and form element states, the `reaction` avatar type, custom navigation overlays.
