@@ -1666,8 +1666,9 @@ mod tests {
     #[test]
     fn tags_and_attributes_are_filtered() {
         assert_eq!(
+            // The contents of a SCRIPT element go with it (7.2).
             kses_data("<b onclick=x>t</b> <script>x</script>"),
-            "<b>t</b> x"
+            "<b>t</b> "
         );
         assert_eq!(
             kses_data("<a href=\"javascript:alert(1)\" title=x>hi</a>"),
