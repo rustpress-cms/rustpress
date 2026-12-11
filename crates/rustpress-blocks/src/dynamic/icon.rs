@@ -1,15 +1,16 @@
 //! `core/icon`: an SVG from the core icon library.
 
-use rustpress_core::formatting::esc_attr;
 use serde_json::{Map, Value, json};
 
 use crate::Result;
 use crate::html::{TagEditor, tags};
 use crate::render::BlockCtx;
 
-/// The file of a core icon (`core/<name>`) in the icon library, if the library has it.
-fn icon_file(includes: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
-    let key = name.strip_prefix("core/")?;
+/// The file of a core icon (`<collection>/<name>`) in the icon library and whether its collection is public
+/// (`_wp_register_default_icons()`: each icon of the manifest is registered in every collection it names;
+/// `core-admin` is not public).
+fn icon_file(includes: &std::path::Path, name: &str) -> Option<(std::path::PathBuf, bool)> {
+    let (collection, key) = name.split_once('/')?;
     let manifest =
         rustpress_core::files::read(&includes.join("assets").join("icon-library-manifest.php"))?;
     let anchor = rustpress_core::formatting::cached_plain_regex(&format!(
@@ -21,79 +22,89 @@ fn icon_file(includes: &std::path::Path, name: &str) -> Option<std::path::PathBu
     let end = rest
         .find(
             "
-	),",
+\t),",
         )
         .unwrap_or(rest.len());
     let entry = &rest[..end];
+    let collections = entry.split("'collections'").nth(1)?;
+    let collections = &collections[..collections.find(')')?];
+    if !collections.contains(&format!("'{collection}'")) {
+        return None;
+    }
     let file = entry.split("'filePath'").nth(1)?.split('\'').nth(1)?;
-    Some(includes.join("images").join("icon-library").join(file))
+    Some((
+        includes.join("images").join("icon-library").join(file),
+        collection != "core-admin",
+    ))
 }
 
-/// `WP_Icons_Registry::sanitize_icon_content()`: `wp_kses()` with the SVG tags of the registry.
-/// Only `svg`, `path` and `polygon` survive, with their allowed attributes, names in lower case.
-fn sanitize(svg: &str) -> String {
-    const ALLOWED: [(&str, &[&str]); 3] = [
-        (
-            "svg",
-            &[
-                "class",
-                "xmlns",
-                "width",
-                "height",
-                "viewbox",
-                "aria-hidden",
-                "role",
-                "focusable",
-            ],
-        ),
-        ("path", &["fill", "fill-rule", "d", "transform"]),
-        (
-            "polygon",
-            &["fill", "fill-rule", "points", "transform", "focusable"],
-        ),
-    ];
-    let mut out = String::new();
-    let mut at = 0;
-    for tag in tags(svg, 0) {
-        out.push_str(&svg[at..tag.start]);
-        at = tag.end;
-        let Some((_, attrs)) = ALLOWED.iter().find(|(name, _)| *name == tag.name) else {
+/// `wp_is_valid_icon_name()`: `collection/icon-name`.
+pub fn is_valid_icon_name(name: &str) -> bool {
+    let part = |p: &str| {
+        !p.is_empty()
+            && p.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+            && p.bytes()
+                .next()
+                .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            && p.bytes()
+                .last()
+                .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    };
+    matches!(name.split_once('/'), Some((collection, icon)) if part(collection) && part(icon))
+}
+
+/// `WP_Icons_Registry::get_admin_icon_name_for_dashicon()`: the `core-admin` icon of the manifest that replaces a
+/// Dashicon.
+pub fn admin_icon_name_for_dashicon(includes: &std::path::Path, dashicon: &str) -> Option<String> {
+    let manifest =
+        rustpress_core::files::read(&includes.join("assets").join("icon-library-manifest.php"))?;
+    let needle = format!("'{dashicon}'");
+    let mut found = None;
+    for entry in manifest.split("\n\t'").skip(1) {
+        let Some((name, body)) = entry.split_once("'") else {
             continue;
         };
-        if tag.is_closer {
-            out.push_str(&format!("</{}>", tag.name));
+        let body = body.split("\n\t),").next().unwrap_or(body);
+        let Some(dashicons) = body.split("'dashicons'").nth(1) else {
             continue;
+        };
+        let dashicons = &dashicons[..dashicons.find(')').unwrap_or(dashicons.len())];
+        let collections = body.split("'collections'").nth(1).unwrap_or_default();
+        let collections = &collections[..collections.find(')').unwrap_or(collections.len())];
+        if collections.contains("'core-admin'") && dashicons.contains(&needle) {
+            // A later entry replaces an earlier one, as in the PHP array.
+            found = Some(format!("core-admin/{name}"));
         }
-        out.push('<');
-        out.push_str(&tag.name);
-        for attr in &tag.attrs {
-            let name = attr.name.to_ascii_lowercase();
-            if attrs.contains(&name.as_str()) {
-                match &attr.value {
-                    Some(value) => out.push_str(&format!(" {name}=\"{}\"", esc_attr(value))),
-                    None => out.push_str(&format!(" {name}")),
-                }
-            }
-        }
-        if svg[tag.start..tag.end]
-            .trim_end_matches('>')
-            .trim_end()
-            .ends_with('/')
-        {
-            out.push_str(" /");
-        }
-        out.push('>');
     }
-    out.push_str(&svg[at..]);
-    out
+    found.filter(|name| icon_file(includes, name).is_some())
 }
 
-/// `wp_get_icon()` without a size.
-fn get_icon(svg: &str, class: &str, label: &str) -> Option<String> {
+/// `wp_get_icon( $name, array( 'size' => $size, 'class' => $class, 'label' => $label ) )` for the icons of the core
+/// manifest (core icons are not sanitized); empty when the icon is not registered.
+pub fn wp_get_icon(
+    includes: &std::path::Path,
+    name: &str,
+    size: Option<u32>,
+    class: &str,
+    label: &str,
+) -> String {
+    icon_file(includes, name)
+        .and_then(|(file, _)| rustpress_core::files::read(&file))
+        .and_then(|svg| get_icon(&svg, size, class, label))
+        .unwrap_or_default()
+}
+
+/// `wp_get_icon()`: the size (width and height), the classes and the accessible label.
+fn get_icon(svg: &str, size: Option<u32>, class: &str, label: &str) -> Option<String> {
     let tag = tags(svg, 0)
         .into_iter()
         .find(|t| !t.is_closer && t.name == "svg")?;
     let mut editor = TagEditor::from_tag(svg, tag);
+    if let Some(size) = size {
+        editor.set_attribute("width", &size.to_string());
+        editor.set_attribute("height", &size.to_string());
+    }
     for name in class.split_ascii_whitespace() {
         editor.add_class(name);
     }
@@ -120,6 +131,19 @@ pub(super) fn icon(bc: &BlockCtx<'_>) -> Result<String> {
     let Some(name) = string_attr(bc, "icon").filter(|n| !n.is_empty()) else {
         return Ok(String::new());
     };
+    let Some(block_type) = bc.block_type.as_deref() else {
+        return Ok(String::new());
+    };
+    let Some(includes) = block_type.dir.parent().and_then(std::path::Path::parent) else {
+        return Ok(String::new());
+    };
+    let Some((file, public)) = icon_file(includes, name) else {
+        return Ok(String::new());
+    };
+    // Icons in non-public collections are not available in the editor, so they are not rendered either.
+    if !public {
+        return Ok(String::new());
+    }
     let style = bc.raw_attrs.get("style");
     let nested = |path: &[&str]| -> Value {
         let mut current = style;
@@ -159,33 +183,62 @@ pub(super) fn icon(bc: &BlockCtx<'_>) -> Result<String> {
     for side in ["top", "right", "bottom", "left"] {
         border.insert(side.into(), json!({ "color": nested(&["border", side, "color"]), "style": nested(&["border", side, "style"]), "width": nested(&["border", side, "width"]) }));
     }
+    // Background image, size and gradient; the defaults mirror the background block support.
+    let mut background_styles = Map::new();
+    if let Some(Value::Object(background)) = style.and_then(|s| s.get("background")) {
+        for key in [
+            "backgroundImage",
+            "backgroundSize",
+            "backgroundPosition",
+            "backgroundRepeat",
+            "backgroundAttachment",
+            "gradient",
+        ] {
+            if let Some(value) = background.get(key) {
+                background_styles.insert(key.into(), value.clone());
+            }
+        }
+    }
+    let has_background_image = background_styles
+        .get("backgroundImage")
+        .is_some_and(|v| !crate::style_engine::is_empty(v));
+    if has_background_image {
+        if background_styles
+            .get("backgroundSize")
+            .is_none_or(Value::is_null)
+        {
+            background_styles.insert("backgroundSize".into(), "cover".into());
+        }
+        if background_styles.get("backgroundSize") == Some(&Value::from("contain"))
+            && !background_styles
+                .get("backgroundPosition")
+                .is_some_and(|v| !crate::style_engine::is_empty(v))
+        {
+            background_styles.insert("backgroundPosition".into(), "50% 50%".into());
+        }
+    }
+    let shadow = nested(&["shadow"]);
     let mut spacing = Map::new();
     if !nested(&["spacing", "padding"]).is_null() {
         spacing.insert("padding".into(), nested(&["spacing", "padding"]));
     }
     let mut dimensions = Map::new();
-    if !nested(&["dimensions", "width"]).is_null() {
-        dimensions.insert("width".into(), nested(&["dimensions", "width"]));
+    for key in ["width", "minWidth", "minHeight"] {
+        if !nested(&["dimensions", key]).is_null() {
+            dimensions.insert(key.into(), nested(&["dimensions", key]));
+        }
     }
     let styles = crate::style_engine::get_styles(
-        &json!({ "color": { "text": text, "background": background }, "border": Value::Object(border), "spacing": Value::Object(spacing), "dimensions": Value::Object(dimensions) }),
+        &json!({ "color": { "text": text, "background": background }, "background": Value::Object(background_styles), "border": Value::Object(border), "shadow": shadow, "spacing": Value::Object(spacing), "dimensions": Value::Object(dimensions) }),
         false,
     );
 
-    let Some(block_type) = bc.block_type.as_deref() else {
-        return Ok(String::new());
-    };
-    let Some(includes) = block_type.dir.parent().and_then(std::path::Path::parent) else {
-        return Ok(String::new());
-    };
-    let Some(file) = icon_file(includes, name) else {
-        return Ok(String::new());
-    };
+    // Core icons are trusted: WordPress 7.2 no longer sanitizes them.
     let Some(raw) = rustpress_core::files::read(&file) else {
         return Ok(String::new());
     };
     let label = string_attr(bc, "ariaLabel").unwrap_or_default();
-    let Some(mut svg) = get_icon(&sanitize(&raw), &styles.classnames, label) else {
+    let Some(mut svg) = get_icon(&raw, None, &styles.classnames, label) else {
         return Ok(String::new());
     };
 
@@ -194,8 +247,26 @@ pub(super) fn icon(bc: &BlockCtx<'_>) -> Result<String> {
         .find(|t| !t.is_closer && t.name == "svg")
     {
         let mut editor = TagEditor::from_tag(&svg, tag);
+        // Merged with the SVG's own style (`fill: none` of stroke icons); the block styles come last.
+        let merge = |existing: Option<&str>, css: &str| {
+            let trimmed = existing
+                .unwrap_or("")
+                .trim()
+                .trim_end_matches(';')
+                .to_owned();
+            if trimmed.is_empty() {
+                css.to_owned()
+            } else {
+                format!("{trimmed}; {css}")
+            }
+        };
         if !styles.css.is_empty() {
-            editor.set_attribute("style", &styles.css);
+            let merged = merge(editor.get_attribute("style"), &styles.css);
+            editor.set_attribute("style", &merged);
+        }
+        // The style engine only adds `has-background` for a gradient.
+        if has_background_image {
+            editor.add_class("has-background");
         }
         let flag = |key: &str| {
             bc.raw_attrs
@@ -215,15 +286,8 @@ pub(super) fn icon(bc: &BlockCtx<'_>) -> Result<String> {
             .unwrap_or(0);
         if rotation != 0 {
             let rotate = format!("rotate: {rotation}deg;");
-            let current = editor.get_attribute("style").unwrap_or("").to_owned();
-            editor.set_attribute(
-                "style",
-                &if current.is_empty() {
-                    rotate
-                } else {
-                    format!("{current} {rotate}")
-                },
-            );
+            let merged = merge(editor.get_attribute("style"), &rotate);
+            editor.set_attribute("style", &merged);
         }
         svg = editor.finish();
     }

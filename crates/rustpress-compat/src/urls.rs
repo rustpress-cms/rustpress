@@ -50,11 +50,7 @@ pub fn classify(path: &str) -> Kind {
     let (p, query) = path.split_once('?').unwrap_or((path, ""));
     if p.starts_with("/wp-json") || query.contains("rest_route=") {
         Kind::Rest
-    } else if p.starts_with("/wp-sitemap")
-        || p == "/sitemap.xml"
-        || query.contains("sitemap=")
-        || query.contains("sitemap-stylesheet=")
-    {
+    } else if p.starts_with("/wp-sitemap") || p == "/sitemap.xml" || query.contains("sitemap=") {
         Kind::Sitemap
     } else if p.starts_with("/wp-content/") || p.starts_with("/wp-includes/") {
         Kind::Asset
@@ -410,7 +406,6 @@ const PLAIN_PROBES: &[&str] = &[
     "/favicon.ico",
     "/?sitemap=index",
     "/?sitemap-stylesheet=sitemap",
-    "/?sitemap-stylesheet=index",
     "/?rest_route=/",
     "/?rest_route=/wp/v2/types",
     "/?rest_route=/wp/v2/search&search=test",

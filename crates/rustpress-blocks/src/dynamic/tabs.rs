@@ -27,7 +27,7 @@ pub(crate) fn provide_context(
     {
         Some(Value::String(anchor)) => anchor.clone(),
         Some(other) => other.to_string(),
-        None => env.with_state(|s| s.unique_id("tabs_")),
+        None => env.with_state(|s| s.unique_prefixed_id("tabs_")),
     };
     let mut list: Vec<Value> = Vec::new();
     if let Some(panels) = block
@@ -48,8 +48,9 @@ pub(crate) fn provide_context(
                 .filter(|a| !a.is_empty())
             {
                 Some(anchor) => anchor.to_owned(),
-                None if !tabs_id.is_empty() => format!("{tabs_id}-tab-{index}"),
-                None => format!("tab-{index}"),
+                // 7.2: tabs are numbered from 1.
+                None if !tabs_id.is_empty() => format!("{tabs_id}-tab-{}", index + 1),
+                None => format!("tab-{}", index + 1),
             };
             list.push(Value::String(esc_attr(&id)));
         }
@@ -90,7 +91,11 @@ pub(super) fn tabs(bc: &BlockCtx<'_>) -> Result<String> {
             let mut editor = TagEditor::from_tag(content, tag);
             editor.set_attribute("data-wp-interactive", "core/tabs");
             editor.set_attribute("data-wp-context", &context);
-            editor.set_attribute("data-wp-init", "callbacks.onTabsInit");
+            editor.set_attribute("data-wp-init", "callbacks.activateTabByHash");
+            editor.set_attribute(
+                "data-wp-on-window--hashchange",
+                "callbacks.activateTabByHash",
+            );
             editor.set_attribute("data-wp-on--keydown", "actions.handleTabKeyDown");
             editor.finish()
         }
@@ -172,7 +177,7 @@ pub(super) fn tab_panel(bc: &BlockCtx<'_>) -> Result<String> {
         .unwrap_or_default()
         .to_owned();
     let index = bc.env.with_state(|s| {
-        let counter = s.tab_counters.entry(tabs_id.clone()).or_insert(0);
+        let counter = s.tab_counters.entry(tabs_id.clone()).or_insert(1);
         let index = *counter;
         *counter += 1;
         index
@@ -195,6 +200,9 @@ pub(super) fn tab_panel(bc: &BlockCtx<'_>) -> Result<String> {
         editor.set_attribute("id", &tab_id);
     }
     editor.set_attribute("aria-labelledby", &format!("tab__{tab_id}"));
-    editor.set_attribute("data-wp-bind--hidden", "!state.isActiveTab");
+    // 7.2: hiding is left to the client, so visitors without the script see every panel.
+    editor.set_attribute("data-wp-bind--hidden", "state.isHidden");
+    editor.set_attribute("data-wp-bind--tabindex", "state.tabIndexAttribute");
+    editor.set_attribute("data-wp-on--beforematch", "actions.handleBeforeMatch");
     Ok(editor.finish())
 }

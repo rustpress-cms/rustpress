@@ -115,14 +115,21 @@ impl Rest<'_> {
             if readable && post_readable {
                 allow.push("GET");
             }
-            let moderates = !comment.comment_type.eq_ignore_ascii_case("note");
+            let reaction = comment.comment_type.eq_ignore_ascii_case("reaction");
+            let moderates = !comment.comment_type.eq_ignore_ascii_case("note") && !reaction;
             let editable = self.user().is_some_and(|u| {
                 u.id != 0
                     && ((moderates && u.can("moderate_comments"))
                         || u.can_edit_comment(post.as_ref()))
             });
-            if editable {
+            if editable && !reaction {
                 allow.extend(["POST", "PUT", "PATCH", "DELETE"]);
+            } else if editable
+                && self.user().is_some_and(|u| u.id == comment.user_id)
+                && !self.note_thread_resolved(comment.comment_parent).await
+            {
+                // A reaction cannot be edited; only its author removes it, while its thread is open (7.2).
+                allow.push("DELETE");
             }
             return Some(allow);
         }

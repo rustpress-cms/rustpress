@@ -16,6 +16,7 @@ const INNER: &[&str] = &[
     "core/heading",
     "core/html",
     "core/list",
+    "core/list-item",
     "core/media-text",
     "core/paragraph",
     "core/preformatted",
@@ -24,7 +25,7 @@ const INNER: &[&str] = &[
     "core/table",
     "core/verse",
 ];
-const WRAPPERS: &[&str] = &["core/columns", "core/column", "core/group"];
+const WRAPPERS: &[&str] = &["core/columns", "core/column", "core/group", "core/list"];
 
 /// `get_the_excerpt()`: the explicit excerpt, else the first 55 words of the content.
 /// The result is plain text/HTML before any output filters (`the_excerpt`, `the_excerpt_rss`).
@@ -94,19 +95,70 @@ pub async fn get_the_excerpt_with(
     ))
 }
 
-/// `excerpt_remove_footnotes()`: the numbered references vanish from generated excerpts.
+/// `excerpt_remove_footnotes()`: the numbered references vanish from generated excerpts. Since 7.2 WordPress walks
+/// the tokens with the HTML API: `<sup>` with `data-fn` and `class`, optional whitespace, `<a>` with `href` and `id`
+/// around a text of digits only, `</a>`, optional whitespace, `</sup>` (attributes in any order).
 pub fn excerpt_remove_footnotes(content: &str) -> String {
-    use std::sync::LazyLock;
-    static REFERENCE: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(
-            r#"<sup data-fn="[^"]+" class="[^"]+">\s*<a href="[^"]+" id="[^"]+">\d+</a>\s*</sup>"#,
-        )
-        .expect("valid pattern")
-    });
-    if !content.contains("data-fn=") {
+    if !content.contains("data-fn") {
         return content.to_owned();
     }
-    REFERENCE.replace_all(content, "").into_owned()
+    let tags = crate::html::tags(content, 0);
+    // The text between two tags: `None` when there is none, which the tokens of WordPress also see.
+    let text = |from: usize, to: usize| &content[from..to];
+    let whitespace = |t: &str| {
+        t.bytes()
+            .all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'\x0c'))
+    };
+    let mut output = String::new();
+    let mut at = 0;
+    let mut i = 0;
+    while i < tags.len() {
+        let sup = &tags[i];
+        i += 1;
+        if sup.is_closer
+            || sup.name != "sup"
+            || sup.attr("data-fn").is_none()
+            || sup.attr("class").is_none()
+        {
+            continue;
+        }
+        let Some(a) = tags.get(i) else { break };
+        if !whitespace(text(sup.end, a.start))
+            || a.is_closer
+            || a.name != "a"
+            || a.attr("href").is_none()
+            || a.attr("id").is_none()
+        {
+            continue;
+        }
+        let Some(a_close) = tags.get(i + 1) else {
+            break;
+        };
+        let number = text(a.end, a_close.start);
+        if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        if !a_close.is_closer || a_close.name != "a" {
+            continue;
+        }
+        let Some(sup_close) = tags.get(i + 2) else {
+            break;
+        };
+        if !whitespace(text(a_close.end, sup_close.start))
+            || !sup_close.is_closer
+            || sup_close.name != "sup"
+        {
+            continue;
+        }
+        output.push_str(&content[at..sup.start]);
+        at = sup_close.end;
+        i += 3;
+    }
+    if at == 0 {
+        return content.to_owned();
+    }
+    output.push_str(&content[at..]);
+    output
 }
 
 fn allowed(name: &Option<String>) -> bool {

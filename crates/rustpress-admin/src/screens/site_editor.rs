@@ -145,7 +145,7 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
     paths.push(("GET".into(), "/wp/v2/settings".into()));
     paths.push(("OPTIONS".into(), "/wp/v2/settings".into()));
     paths.push(("GET".into(), "/wp/v2/block-patterns/categories".into()));
-    paths.push(("GET".into(), "/?_fields=description,gmt_offset,home,image_max_bit_depth,image_sizes,image_size_threshold,image_strip_meta,name,site_icon,site_icon_url,site_logo,timezone_string,url,page_for_posts,page_on_front,show_on_front".into()));
+    paths.push(("GET".into(), "/?_fields=description,generate_animated_image_subsizes,gmt_offset,home,image_max_bit_depth,image_sizes,image_size_threshold,image_strip_meta,name,site_icon,site_icon_url,site_logo,timezone_string,url,page_for_posts,page_on_front,show_on_front".into()));
     // A page being edited: its route and its template; otherwise the templates of the front page.
     let page_id: Option<u64> = ctx
         .request
@@ -193,10 +193,33 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
             paths.push(("GET".into(), "/wp/v2/templates/lookup?slug=home".into()));
         }
     }
+    // `_wp_add_entity_preload_paths()`: the post type of the page, then those of the screen.
+    let mut entity_types: Vec<&str> = page.iter().map(|p| p.post_type.as_str()).collect();
+    let screen = ctx.request.get("p").unwrap_or_default();
+    entity_types.extend(
+        match screen
+            .trim_matches('/')
+            .split('/')
+            .next()
+            .unwrap_or_default()
+        {
+            "page" => &["page"][..],
+            "template" | "wp_template" => &["wp_template"][..],
+            "pattern" => &["wp_block", "wp_template_part"][..],
+            "wp_block" => &["wp_block"][..],
+            "wp_template_part" => &["wp_template_part"][..],
+            _ => &[][..],
+        },
+    );
+    paths.extend(super::block_editor::entity_preload_paths(
+        ctx,
+        &entity_types,
+    ));
     let preloaded = preload_paths(ctx, paths).await;
 
     let mut assets = Assets {
         editor_modules: true,
+        entity_modules: super::block_editor::entity_modules(ctx).await,
         route_first: true,
         scripts: ["wp-edit-site", "wp-format-library"]
             .iter()

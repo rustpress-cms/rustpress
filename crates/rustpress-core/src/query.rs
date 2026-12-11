@@ -13,6 +13,21 @@ use crate::slug::sanitize_title;
 use crate::types::is_internal_post_type;
 use crate::viewer::Viewer;
 
+/// `$wp->query_vars` in the order `WP::parse_request()` sets them: the public query variables first, then the rest.
+pub fn ordered_public_vars(vars: &QueryVars) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = PUBLIC_QUERY_VARS
+        .iter()
+        .filter(|k| vars.has(k))
+        .map(|k| ((*k).to_owned(), vars.get(k).unwrap_or_default().to_owned()))
+        .collect();
+    for (k, v) in vars.iter() {
+        if !PUBLIC_QUERY_VARS.contains(&k) {
+            out.push((k.to_owned(), v.to_owned()));
+        }
+    }
+    out
+}
+
 /// Query variables WordPress reads from the query string (`$wp->public_query_vars`
 /// plus the ones core registers through the `query_vars` filter).
 const PUBLIC_QUERY_VARS: &[&str] = &[
@@ -61,11 +76,12 @@ const PUBLIC_QUERY_VARS: &[&str] = &[
     "cpage",
     "post_type",
     "embed",
+    // 7.2.
+    "random",
     "tag_id",
     "post_format",
     "rest_route",
     "sitemap",
-    "sitemap-stylesheet",
     "sitemap-subtype",
 ];
 
@@ -105,6 +121,8 @@ pub struct Flags {
     pub is_404: bool,
     /// A post that is not published shown to somebody who may edit it, or `?preview=true`.
     pub is_preview: bool,
+    /// `WP_Query::$is_random` (7.2): a home or archive request with the `random` query variable.
+    pub is_random: bool,
 }
 
 impl Flags {
@@ -161,6 +179,10 @@ pub struct QueryResult {
     pub guest_nonce: Option<GuestNonce>,
     /// `is_customize_preview()`: the page is in the preview of the Customizer.
     pub customize: Option<std::sync::Arc<crate::customize::Preview>>,
+    /// The matched rewrite rule asks for `random` (`$wp->matched_query`).
+    pub random_rule: bool,
+    /// `WP::handle_random()` picked the post in `posts`: `wp_random_content_redirect()` sends the visitor there.
+    pub random_pick: bool,
 }
 
 impl QueryResult {
@@ -268,6 +290,8 @@ impl QueryResult {
             cookies: Vec::new(),
             http_host: None,
             customize: None,
+            random_rule: false,
+            random_pick: false,
         }
     }
 
@@ -349,6 +373,7 @@ impl Site {
 
         let mut vars = QueryVars::new();
         let mut matched_rule = None;
+        let mut random_rule = false;
         let mut unmatched = false;
         if !request.is_empty() {
             unmatched = true;
@@ -375,6 +400,7 @@ impl Site {
                     continue;
                 }
                 matched_rule = Some(m.rule.pattern.clone());
+                random_rule = m.rule.query.contains("random=");
                 // Only the public query variables of a permalink reach the query (`WP::parse_request()`).
                 vars = m.vars;
                 let keep: Vec<String> = vars
@@ -407,6 +433,7 @@ impl Site {
         self.map_type_vars(&mut vars);
         decode_search(&mut vars, query_string);
         let mut result = QueryResult::new(vars, matched_rule);
+        result.random_rule = random_rule;
         result.viewer = viewer.cloned();
         result.url_path = url_path.to_owned();
         result.raw_query = query_string.to_owned();
@@ -464,9 +491,7 @@ impl Site {
             r.flags.is_robots = true;
             return Ok(r);
         }
-        if v.get("sitemap").is_some_and(|s| !s.is_empty())
-            || v.get("sitemap-stylesheet").is_some_and(|s| !s.is_empty())
-        {
+        if v.get("sitemap").is_some_and(|s| !s.is_empty()) {
             r.flags.is_sitemap = true;
             return Ok(r);
         }
@@ -746,6 +771,10 @@ impl Site {
             }
         }
 
+        let tb = v.get("tb").is_some_and(|t| !t.is_empty());
+        f.is_random =
+            v.has("random") && !f.is_feed && !f.is_search && !tb && (f.is_home || f.is_archive);
+
         // --- WP_Query::get_posts ---------------------------------------------------
         let preview = v.get("preview").is_some_and(|p| !p.is_empty());
         r.per_page = if f.is_feed {
@@ -869,6 +898,53 @@ impl Site {
                     if !f.is_feed {
                         q.order_by = OrderBy::Relevance;
                     }
+                }
+            }
+            // `WP::handle_random()`: a random content request selects one post to redirect to. (Search requests are
+            // redirected to the search without `random` there; RustPress runs the search.)
+            if f.is_random {
+                let types = self.random_content_post_types(&v, &f);
+                if types.is_empty() {
+                    // A random content rule has no archive to display.
+                    if r.random_rule {
+                        return Ok(r.into_404());
+                    }
+                } else {
+                    let mut pick = q.clone();
+                    pick.post_types = types.clone();
+                    pick.statuses = vec!["publish".into()];
+                    pick.private_types.clear();
+                    pick.private_author = None;
+                    pick.limit = None;
+                    pick.offset = 0;
+                    let mut ids: Vec<u64> = self
+                        .db
+                        .post_parents(&pick)
+                        .await?
+                        .into_iter()
+                        .map(|(id, _)| id)
+                        .collect();
+                    // `wp_random_content_posts_pre_query()` picks every eligible post with the same chance.
+                    {
+                        use rand::seq::SliceRandom;
+                        ids.shuffle(&mut rand::rng());
+                    }
+                    for id in ids {
+                        if let Some(post) = self.db.post(id).await?
+                            && post.post_status == "publish"
+                            && post.post_password.is_empty()
+                            && types.contains(&post.post_type)
+                        {
+                            r.flags = f;
+                            r.posts = vec![post];
+                            r.found_posts = 1;
+                            r.max_pages = 1;
+                            r.random_pick = true;
+                            r.queried = queried;
+                            return Ok(r);
+                        }
+                    }
+                    return Ok(r.into_404());
                 }
             }
             if let Some(viewer) = viewer {
@@ -1009,6 +1085,26 @@ impl Site {
             .filter(|t| searchable.contains(&t.as_str()))
             .cloned()
             .collect()
+    }
+
+    /// `wp_get_random_content_post_types()`: the post types the request would list that are `randomable`.
+    fn random_content_post_types(&self, v: &QueryVars, f: &Flags) -> Vec<String> {
+        let mut post_types: Vec<String> = match v.get("post_type") {
+            Some(t) if !t.is_empty() => vec![t.to_owned()],
+            _ if f.is_tax => self.tax_post_types(v),
+            _ if !f.is_search => vec!["post".into()],
+            _ => Vec::new(),
+        };
+        if post_types.is_empty() || post_types == ["any"] {
+            post_types = self
+                .types
+                .searchable_post_types()
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+        }
+        post_types.retain(|t| self.types.is_randomable(t));
+        post_types
     }
 
     /// `get_page_by_path()`: resolves `parent/child` through the page hierarchy.

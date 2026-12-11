@@ -60,7 +60,12 @@ The reference stack, the tools and the working rules are in [AGENTS.md](AGENTS.m
   previews and private content for signed-in users, the admin bar.
 - **REST API** – read and write: posts, pages, media, terms, users, comments and notes, settings, templates and the site
   editor's routes, widgets and `batch/v1`, block types, fonts, application passwords, Site Health, abilities, the full index;
-  `OPTIONS` with the schemas. Compared with `dev/rest-sweep.py` and the write compare scripts.
+  `OPTIONS` with the schemas. Compared with `dev/rest-sweep.py` and the write compare scripts. WordPress 7.2's new routes
+  and abilities are done (entity fields and actions, `core/settings-get`, `core/users-query`, `core/content-query`,
+  `dev/rest-entities-compare.py`, `dev/rest-abilities-compare.py`), and so are its changes to comments (status lists,
+  note reactions and their summaries, the trash cascade of notes) and the `action-trash`/`action-set-homepage` links
+  of posts and pages. Open: the `edit` context of media (`edit_root`, new in 7.2, and the older `missing_image_sizes`,
+  `exif_orientation` and action links, which RustPress never had).
 - **Sign-in and users** – `wp-login.php` complete (sign-in/out, lost password, reset, registration, admin e-mail check,
   `postpass`, interim login), sessions, nonces and capabilities as in WordPress, application passwords, e-mail.
 - **Administration** – every screen of a block-theme site byte-identical except environment and randomness
@@ -95,6 +100,9 @@ The reference stack, the tools and the working rules are in [AGENTS.md](AGENTS.m
     mailers, the log or the administration.
 - **Following WordPress** – `WORDPRESS_VERSION` is the target; a daily workflow opens an issue per release with the
   report of `dev/wp-diff.sh`; `dev/wp-bump.sh` moves the reference. 7.1.5 was followed (issue #90).
+  7.2 (issue #121) is followed on the branch `wp-7.2`: `wp_kses()` runs on the HTML API like
+  `wp_sanitize_html_kses()` (`rustpress-core` `kses.rs`, `html_api.rs`), checked against 7.2 on 33,500 inputs (see
+  the "WordPress 7.2" entries in HISTORY.md and below under Open).
 - **Review** – the security and robustness findings of the review of 2026-10-26 (A1, A2) are fixed except S12; the
   performance work (A3) is done except the rest of P14/P15. RustPress answers most pages faster than the reference.
 - **Packaging** – release tags `v*` build every package and container image; the server also runs as CGI on shared
@@ -121,6 +129,24 @@ is done; see HISTORY.md.
 7. ~~Launch evidence~~ (done: compat runs of the four block themes with the release build against the CI seed,
    0 unexpected differences; the counts in README, website and PLAN match the reports; a speed section with method
    and machine; the plugin modules as a table).
+
+**WordPress 7.2 (issue #121)**, on the long-lived branch `wp-7.2`, in parts: the front end (random content, blocks
+and block supports, global styles, scripts; done), `wp_kses()` on the HTML API (PR #123), the administration (done), the
+new REST APIs (abilities, entity fields; PR #124), then the fixtures, a compat run and the merge into `main`. Not
+followed yet on the front end (no seeded content or core block uses them):
+- the Interactivity API's `data-wp-html` directive and the namespace stack of islands;
+- theme.json pseudo-element selectors, the states of the `textInput`/`select`/`label` elements and text-clip escapes
+  in theme.json states, and its preset validation;
+- the `reaction` comment type of `get_avatar()`;
+- the overlay and viewport layouts of a navigation with a custom overlay (already incomplete in 7.1.5).
+
+Not followed yet in the administration:
+- the client-side media pipeline (the `Document-Isolation-Policy` header for Chromium 137 and later, the scripts
+  `media-frame-upload`/`media-new-upload`);
+- `edit.php` and `edit-tags.php` keep their message arguments (`trashed`, `message`, ...) in the referer field and
+  the sort and page links, where WordPress removes them from `$_SERVER['REQUEST_URI']` first (already in 7.1.5);
+- `wp_get_auto_update_message()` for themes in a VCS checkout or without write access.
+RustPress has no database upgrade, so 7.2's removal of the option `can_compress_scripts` does not apply.
 
 After the launch: phase 4 of the review (below), saving in the Customizer, a language per request, and what the
 port requests ask for.

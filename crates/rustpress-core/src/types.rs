@@ -205,6 +205,13 @@ pub struct RewriteType {
     pub ep_mask: u32,
     /// Registered on `init` before priority 10: the archive rules come before those of the REST API.
     pub early: bool,
+    /// `randomable` (post types, 7.2): random content redirects may pick its posts. Defaults to
+    /// `publicly_queryable && has_archive`.
+    pub randomable: bool,
+    /// `publicly_queryable` (taxonomies): random content rules only exist for queryable ones.
+    pub queryable: bool,
+    /// `object_type` (taxonomies).
+    pub object_types: Vec<String>,
 }
 
 impl RewriteType {
@@ -238,6 +245,16 @@ impl RewriteType {
             (Some(Lit::Int(mask)), _) | (None, Some(Lit::Int(mask))) => *mask as u32,
             _ => 1,
         };
+        // A flag that is set but computed counts as set.
+        let flag = |key: &str, default: bool| match args.get(key) {
+            None | Some(Lit::Null) => default,
+            Some(value) => value.truthy().unwrap_or(true),
+        };
+        let queryable = flag("publicly_queryable", flag("public", false));
+        let randomable = flag(
+            "randomable",
+            queryable && has_archive.truthy().unwrap_or(true),
+        );
         Some(Self {
             name: reg.name.clone(),
             taxonomy: false,
@@ -253,6 +270,9 @@ impl RewriteType {
             pages: set("pages").is_none_or(|v| v.truthy().unwrap_or(true)),
             ep_mask,
             early: reg.priority < 10,
+            randomable,
+            queryable,
+            object_types: Vec::new(),
         })
     }
 
@@ -290,6 +310,14 @@ impl RewriteType {
                 _ => 0,
             },
             early: reg.priority < 10,
+            randomable: false,
+            queryable: match args.get("publicly_queryable") {
+                None | Some(Lit::Null) => args
+                    .get("public")
+                    .is_none_or(|v| v.truthy().unwrap_or(true)),
+                Some(value) => value.truthy().unwrap_or(true),
+            },
+            object_types: reg.object_types.clone(),
         })
     }
 
@@ -307,6 +335,9 @@ impl RewriteType {
             pages: true,
             ep_mask: 1,
             early: false,
+            randomable: info.queryable && info.archive_slug.is_some(),
+            queryable: info.queryable,
+            object_types: Vec::new(),
         }
     }
 
@@ -324,6 +355,9 @@ impl RewriteType {
             pages: true,
             ep_mask: 0,
             early: false,
+            randomable: false,
+            queryable: info.queryable,
+            object_types: info.object_types.clone(),
         }
     }
 }
@@ -966,6 +1000,19 @@ impl Types {
                         .map(RewriteType::inferred_taxonomy),
                 )
                 .collect(),
+        }
+    }
+
+    /// `get_post_type_object( $name )->randomable` (7.2): posts, and the types with pages and an archive unless
+    /// their registration says otherwise.
+    pub fn is_randomable(&self, name: &str) -> bool {
+        match name {
+            "post" => true,
+            "page" | "attachment" => false,
+            _ => self
+                .rewrite_types()
+                .iter()
+                .any(|t| !t.taxonomy && t.name == name && t.randomable),
         }
     }
 

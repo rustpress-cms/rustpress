@@ -449,7 +449,7 @@ pub(super) async fn breadcrumbs(bc: &BlockCtx<'_>) -> Result<String> {
         .collect();
     let wrapper = bc.wrapper_attributes(&[
         ("style", format!("--separator: \"{escaped}\";")),
-        ("aria-label", site.tr("Breadcrumbs")),
+        ("aria-label", site.trx("Breadcrumbs", "aria label")),
     ]);
     let list: String = items
         .iter()

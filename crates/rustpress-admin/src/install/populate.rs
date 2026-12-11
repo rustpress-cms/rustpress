@@ -300,6 +300,7 @@ fn default_options(
         ("wp_force_deactivated_plugins", empty()),
         ("wp_attachment_pages_enabled", "0".into()),
         ("wp_notes_notify", "1".into()),
+        ("wp_random_base", String::new()),
         ("initial_db_version", db_version),
     ];
     options
@@ -454,6 +455,9 @@ pub async fn wp_install(
     // post; RustPress resolves every structure by itself, so the first one stays. The rules are the ones
     // the next request of WordPress would store after `flush_rules()`.
     let structure = "/%year%/%monthnum%/%day%/%postname%/";
+    let random = rustpress_core::rewrite_gen::random_base(site, structure)
+        .await
+        .unwrap_or_else(|_| ("random".to_owned(), false));
     let input = rustpress_core::rewrite_gen::RewriteInput {
         permalink_structure: structure,
         old_front: "/",
@@ -467,6 +471,8 @@ pub async fn wp_install(
             .is_none_or(|(_, rest)| !rest.contains('/')),
         blog_public: data.public != 0,
         types: &site.types,
+        random_base: &random.0,
+        random_base_taken: random.1,
     };
     let rules = rustpress_core::rewrite_gen::rewrite_rules(&input);
     writer

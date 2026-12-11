@@ -30,26 +30,45 @@ pub fn layout_class_name(layout_type: &str) -> Option<&'static str> {
     }
 }
 
-/// `wp_sanitize_block_gap_value`.
+/// `wp_sanitize_block_gap_value` (7.2): strings without code, numeric zero as `'0'`; sides that are neither are
+/// dropped.
 pub fn sanitize_block_gap_value(gap: Option<&Value>) -> Option<Value> {
-    let unsafe_value =
-        |s: &str| !s.is_empty() && (s.contains(['\\', '(', '&', '=', '}']) || s.contains("/*"));
+    static CSS_VAR: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^var\(--[a-zA-Z0-9_-]+\)$").expect("the pattern is valid")
+    });
+    let unsafe_value = |s: &str| {
+        !s.is_empty() && s != "0" && (s.contains(['\\', '(', '&', '=', '}']) || s.contains("/*"))
+    };
     match gap? {
         Value::Object(map) => {
-            let mut out = Map::new();
-            for (k, v) in map {
-                let clean = match v {
-                    Value::String(s) if !unsafe_value(s) => v.clone(),
-                    Value::Number(_) | Value::Bool(_) => v.clone(),
-                    _ => Value::Null,
-                };
-                out.insert(k.clone(), clean);
-            }
-            Some(Value::Object(out))
+            let out: Map<String, Value> = map
+                .iter()
+                .filter_map(|(k, v)| {
+                    sanitize_block_gap_value(Some(v))
+                        .filter(Value::is_string)
+                        .map(|clean| (k.clone(), clean))
+                })
+                .collect();
+            (!out.is_empty()).then_some(Value::Object(out))
         }
+        Value::Array(list) => {
+            let out: Map<String, Value> = list
+                .iter()
+                .enumerate()
+                .filter_map(|(i, v)| {
+                    sanitize_block_gap_value(Some(v))
+                        .filter(Value::is_string)
+                        .map(|clean| (i.to_string(), clean))
+                })
+                .collect();
+            (!out.is_empty()).then_some(Value::Object(out))
+        }
+        Value::Number(n) if n.as_f64() == Some(0.0) => Some(Value::String("0".to_owned())),
+        Value::String(s) if s.trim().is_empty() => None,
+        Value::String(s) if CSS_VAR.is_match(s) => Some(Value::String(s.clone())),
         Value::String(s) if unsafe_value(s) => None,
-        Value::Null => None,
-        other => Some(other.clone()),
+        Value::String(s) => Some(Value::String(s.clone())),
+        _ => None,
     }
 }
 
@@ -72,14 +91,7 @@ fn combined_gap(gap_value: &Value, fallback: &Value) -> String {
     for side in sides {
         let mut process = gap_value.clone();
         if let Some(map) = gap_value.as_object() {
-            let fallback_value = match fallback {
-                Value::Object(f) => f
-                    .get(*side)
-                    .or_else(|| f.values().next())
-                    .cloned()
-                    .unwrap_or(Value::Null),
-                other => other.clone(),
-            };
+            let fallback_value = side_fallback(fallback, side);
             process = map
                 .get(*side)
                 .filter(|v| !v.is_null())
@@ -90,6 +102,41 @@ fn combined_gap(gap_value: &Value, fallback: &Value) -> String {
         combined.push(' ');
     }
     combined.trim().to_owned()
+}
+
+/// `$fallback_gap_value[ $side ] ?? reset( $fallback_gap_value )` for an array fallback, the fallback otherwise.
+fn side_fallback(fallback: &Value, side: &str) -> Value {
+    match fallback {
+        Value::Object(f) => f
+            .get(side)
+            .or_else(|| f.values().next())
+            .cloned()
+            .unwrap_or(Value::Null),
+        other => other.clone(),
+    }
+}
+
+/// `is_numeric( $value ) ? (int) $value : null`.
+fn php_numeric_int(value: &Value) -> Option<i64> {
+    match value {
+        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
+        Value::String(s) => {
+            let t = s.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
+            let t = t.trim_end_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
+            if t.is_empty() || t.parse::<f64>().is_err() || t.contains(['x', 'X', '_']) {
+                return None;
+            }
+            let lower = t.to_ascii_lowercase();
+            if lower.contains("inf") || lower.contains("nan") {
+                return None;
+            }
+            Some(
+                t.parse::<i64>()
+                    .unwrap_or_else(|_| t.parse::<f64>().map_or(0, |f| f as i64)),
+            )
+        }
+        _ => None,
+    }
 }
 
 /// The `$options` of `wp_get_layout_style()`: the rules of one viewport print only what it changes.
@@ -113,6 +160,11 @@ pub fn get_layout_style(
     block_spacing: Option<&Value>,
     options: &LayoutOptions<'_>,
 ) -> bool {
+    // 7.2 normalizes here as well, because the function has direct callers.
+    let gap_value = sanitize_block_gap_value(gap_value);
+    let gap_value = gap_value.as_ref();
+    let fallback_gap =
+        &sanitize_block_gap_value(Some(fallback_gap)).unwrap_or_else(|| json!("0.5em"));
     let overrides = options.viewport_overrides;
     let is_viewport = overrides.is_some();
     let merged;
@@ -315,16 +367,20 @@ pub fn get_layout_style(
                 && let Some(gap) = gap_value.filter(|g| !g.is_null())
                 && !skip_gap_serialization
             {
-                rules.push((
-                    selector.to_owned(),
-                    vec![("gap".into(), combined_gap(gap, fallback_gap))],
-                ));
+                let combined = combined_gap(gap, fallback_gap);
+                if !combined.is_empty() {
+                    rules.push((selector.to_owned(), vec![("gap".into(), combined)]));
+                }
             }
             let justify = lget("justifyContent").and_then(Value::as_str).unwrap_or("");
             let vertical = lget("verticalAlignment")
                 .and_then(Value::as_str)
                 .unwrap_or("");
             if horizontal {
+                // 7.2: a viewport that switches back to horizontal undoes the column direction.
+                if is_viewport && overridden("orientation") {
+                    rules.push((selector.to_owned(), d(&[("flex-direction", "row")])));
+                }
                 if let (true, Some(v)) = (output_justification, option(justify_options, justify)) {
                     rules.push((selector.to_owned(), d(&[("justify-content", v)])));
                 }
@@ -359,16 +415,31 @@ pub fn get_layout_style(
             };
             let mut gap_string = None;
             if has_block_gap_support && let Some(gap) = gap_value.filter(|g| !g.is_null()) {
-                let combined = combined_gap(gap, fallback_gap);
-                responsive_gap = combined.clone();
-                gap_string = Some(combined);
+                // 7.2: the columns are calculated with the column gap (`left`) of a two-sided gap.
+                responsive_gap = match gap {
+                    Value::Object(sides) => {
+                        let left = sides
+                            .get("left")
+                            .filter(|v| !v.is_null())
+                            .cloned()
+                            .unwrap_or_else(|| side_fallback(fallback_gap, "left"));
+                        spacing_preset_to_var(&value_to_string(&left))
+                    }
+                    other => spacing_preset_to_var(&value_to_string(other)),
+                };
+                gap_string = Some(combined_gap(gap, fallback_gap));
             }
             if responsive_gap == "0" {
                 responsive_gap = "0px".into();
             }
-            let column_count = lget("columnCount")
-                .map(value_to_string)
-                .filter(|c| !c.is_empty() && c != "0");
+            // 7.2: `is_numeric()` counts, cast to an integer.
+            let count = |key: &str| {
+                lget(key)
+                    .and_then(php_numeric_int)
+                    .filter(|c| *c != 0)
+                    .map(|c| c.to_string())
+            };
+            let column_count = count("columnCount");
             let min_width = lget("minimumColumnWidth")
                 .map(value_to_string)
                 .filter(|c| !c.is_empty() && c != "0");
@@ -379,9 +450,7 @@ pub fn get_layout_style(
             if options.has_block_gap_override && column_count.is_some() && min_width.is_some() {
                 output_columns = true;
             }
-            let rows = lget("rowCount")
-                .map(value_to_string)
-                .filter(|r| !r.is_empty() && r != "0");
+            let rows = count("rowCount");
             let output_rows = (!is_viewport || overridden("rowCount"))
                 && column_count.is_some()
                 && rows.is_some();
@@ -514,12 +583,9 @@ fn child_layout_rules(
         (None, Some(n)) => Some(format!("span {n}")),
         _ => None,
     };
-    let get = |k: &str| {
-        child
-            .get(k)
-            .filter(|v| !crate::style_engine::is_empty(v))
-            .map(value_to_string)
-    };
+    // 7.2: `is_numeric()` values, cast to integers; zero counts as unset.
+    let int = |k: &str| child.get(k).and_then(php_numeric_int).filter(|n| *n != 0);
+    let get = |k: &str| int(k).map(|n| n.to_string());
     if changed(&["columnStart", "columnSpan"])
         && let Some(v) = place(get("columnStart"), get("columnSpan"))
     {
@@ -535,16 +601,12 @@ fn child_layout_rules(
         rules.push((selector.to_owned(), decls, None));
     }
     // A span or start of a responsive grid (minimum column width, or no column count) is dropped when the grid is narrower.
-    let column_start = child
-        .get("columnStart")
-        .filter(|v| !crate::style_engine::is_empty(v));
-    let column_span = child
-        .get("columnSpan")
-        .filter(|v| !crate::style_engine::is_empty(v));
+    let column_start = int("columnStart");
+    let column_span = int("columnSpan");
     let minimum = parent
         .get("minimumColumnWidth")
-        .filter(|v| !crate::style_engine::is_empty(v))
-        .and_then(Value::as_str);
+        .and_then(Value::as_str)
+        .filter(|v| !v.is_empty() && *v != "0");
     let has_count = parent
         .get("columnCount")
         .is_some_and(|v| !crate::style_engine::is_empty(v));
@@ -552,13 +614,7 @@ fn child_layout_rules(
         && (column_start.is_some() || column_span.is_some())
         && (minimum.is_some() || !has_count)
     {
-        let number = |v: Option<&Value>| {
-            v.map_or(0.0, |v| match v {
-                Value::Number(n) => n.as_f64().unwrap_or(0.0),
-                Value::String(s) => crate::general::floatval(s),
-                _ => 0.0,
-            })
-        };
+        let number = |v: Option<i64>| v.unwrap_or(0) as f64;
         let (span_number, start_number) = (number(column_span), number(column_start));
         let width = minimum.unwrap_or("12rem");
         let value = crate::general::floatval(width);
@@ -593,69 +649,153 @@ fn child_layout_rules(
     rules
 }
 
-/// `wp_render_position_support()`: sticky (and fixed) positioning gets a container class and its rules.
+/// `wp_get_position_support_styles()` (7.2): the rules of one position, if its type is allowed.
+fn position_styles(
+    position: Option<&Map<String, Value>>,
+    allowed: &[&str],
+) -> Vec<(String, String)> {
+    let Some(position) = position else {
+        return Vec::new();
+    };
+    let Some(position_type) = position.get("type").and_then(Value::as_str) else {
+        return Vec::new();
+    };
+    if !allowed.contains(&position_type) {
+        return Vec::new();
+    }
+    let mut styles = Vec::new();
+    for side in ["top", "right", "bottom", "left"] {
+        let Some(value) = position.get(side).filter(|v| !v.is_null()) else {
+            continue;
+        };
+        let mut value = value_to_string(value);
+        if side == "top" {
+            // Ensure 0 values can be used in `calc()` calculations.
+            if value == "0" {
+                value = "0px".into();
+            }
+            value = format!("calc({value} + var(--wp-admin--admin-bar--position-offset, 0px))");
+        }
+        styles.push((side.to_owned(), value));
+    }
+    styles.push(("position".to_owned(), position_type.to_owned()));
+    styles
+}
+
+/// `wp_render_position_support()`: sticky (and fixed) positioning gets a container class and its rules, also per
+/// viewport (7.2).
 pub fn render_position_support(
     env: &Env<'_>,
     bt: &BlockType,
     attrs: &Map<String, Value>,
     content: String,
 ) -> String {
-    let position = attrs
-        .get("style")
-        .and_then(|s| s.get("position"))
-        .filter(|p| !crate::style_engine::is_empty(p));
-    if !bt.has_support(&["position"], false) || position.is_none() {
+    let Some(style) = attrs.get("style").and_then(Value::as_object) else {
+        return content;
+    };
+    if !bt.has_support(&["position"], false) {
         return content;
     }
-    let position = position
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
+    let has_position = |s: &Value| {
+        s.get("position")
+            .is_some_and(|p| !crate::style_engine::is_empty(p))
+    };
+    let has_position_style = has_position(&Value::Object(style.clone()))
+        || style
+            .iter()
+            .any(|(key, value)| key.starts_with('@') && value.is_object() && has_position(value));
+    if !has_position_style {
+        return content;
+    }
     let settings = env.theme.global_settings();
-    let allowed =
-        |kind: &str| settings.get("position").and_then(|p| p.get(kind)) == Some(&Value::Bool(true));
-    let position_type = position
-        .get("type")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    if !(position_type == "sticky" && allowed("sticky")
-        || position_type == "fixed" && allowed("fixed"))
-    {
-        // The class name is taken even if nothing is output.
-        env.with_state(|s| s.unique_id("wp-container-"));
-        return content;
+    let mut allowed = Vec::new();
+    for kind in ["sticky", "fixed"] {
+        if settings.get("position").and_then(|p| p.get(kind)) == Some(&Value::Bool(true)) {
+            allowed.push(kind);
+        }
     }
+    let queries = crate::states::viewport_media_queries(settings.get("viewport"), false);
     let class = env.with_state(|s| s.unique_id("wp-container-"));
     let selector = format!(".{class}");
-    env.with_state(|s| {
-        for side in ["top", "right", "bottom", "left"] {
-            let Some(value) = position.get(side).filter(|v| !v.is_null()) else {
-                continue;
-            };
-            let mut value = value_to_string(value);
-            if side == "top" {
-                if value == "0" {
-                    value = "0px".into();
+    // (declarations, rules group); each side is a rule of its own, like WordPress.
+    let mut rules: Vec<(Vec<(String, String)>, Option<String>)> = Vec::new();
+    let mut wrapper_classes: Vec<String> = Vec::new();
+    let base_position = style.get("position").and_then(Value::as_object);
+    let base_styles = position_styles(base_position, &allowed);
+    let split = |styles: Vec<(String, String)>, group: Option<&str>| {
+        styles
+            .into_iter()
+            .map(|declaration| {
+                let mut declarations = vec![declaration];
+                if declarations[0].0 == "position" {
+                    declarations.push(("z-index".to_owned(), "10".to_owned()));
                 }
-                value = format!("calc({value} + var(--wp-admin--admin-bar--position-offset, 0px))");
+                (declarations, group.map(str::to_owned))
+            })
+            .collect::<Vec<_>>()
+    };
+    if !base_styles.is_empty() {
+        let position_type = base_position
+            .and_then(|p| p.get("type"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        wrapper_classes.push(format!("is-position-{position_type}"));
+        rules.extend(split(base_styles.clone(), None));
+    }
+    for (breakpoint, query) in &queries {
+        let Some(viewport_position) = style
+            .get(*breakpoint)
+            .and_then(|v| v.get("position"))
+            .and_then(Value::as_object)
+            .filter(|p| !p.is_empty())
+        else {
+            continue;
+        };
+        let merged = match base_position {
+            Some(base) => {
+                let mut merged = base.clone();
+                for (k, v) in viewport_position {
+                    merged.insert(k.clone(), v.clone());
+                }
+                merged
             }
-            s.block_supports_css
-                .add(&selector, &[(side.to_owned(), value)], None);
+            None => viewport_position.clone(),
+        };
+        let viewport_styles = position_styles(Some(&merged), &allowed);
+        if !viewport_styles.is_empty() {
+            let position_type = merged
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            wrapper_classes.push(format!("is-position-{position_type}"));
+            rules.extend(split(viewport_styles, Some(query)));
+        } else if !base_styles.is_empty() {
+            // The viewport turns the base position off.
+            rules.push((
+                vec![("position".to_owned(), "static".to_owned())],
+                Some(query.clone()),
+            ));
         }
-        s.block_supports_css.add(
-            &selector,
-            &[
-                ("position".to_owned(), position_type.clone()),
-                ("z-index".to_owned(), "10".to_owned()),
-            ],
-            None,
-        );
+    }
+    if rules.is_empty() {
+        return content;
+    }
+    env.with_state(|s| {
+        for (declarations, group) in &rules {
+            s.block_supports_css
+                .add(&selector, declarations, group.as_deref());
+        }
     });
     match TagEditor::first(&content) {
         Some(mut editor) => {
             editor.add_class(&class);
-            editor.add_class(&format!("is-position-{position_type}"));
+            let mut seen = Vec::new();
+            for wrapper_class in wrapper_classes {
+                if !seen.contains(&wrapper_class) {
+                    editor.add_class(&wrapper_class);
+                    seen.push(wrapper_class);
+                }
+            }
             editor.finish()
         }
         None => content,
@@ -1313,15 +1453,36 @@ mod tests {
 
     #[test]
     fn gap_values_with_code_are_rejected() {
-        assert_eq!(
-            sanitize_block_gap_value(Some(&json!("1rem"))),
-            Some(json!("1rem"))
-        );
-        assert_eq!(sanitize_block_gap_value(Some(&json!("calc(1px)"))), None);
-        assert_eq!(
-            sanitize_block_gap_value(Some(&json!({"top": "1px", "left": "a}b"}))),
-            Some(json!({"top": "1px", "left": null}))
-        );
+        // Expected values from `wp_sanitize_block_gap_value()` of WordPress 7.2.
+        let cases = [
+            (json!("1rem"), json!("1rem")),
+            (json!("calc(1px)"), Value::Null),
+            (json!({"top": "1px", "left": "a}b"}), json!({"top": "1px"})),
+            (json!(0), json!("0")),
+            (json!(0.0), json!("0")),
+            (json!(3), Value::Null),
+            (json!(""), Value::Null),
+            (json!("  "), Value::Null),
+            (
+                json!("var(--wp--preset--spacing--32)"),
+                json!("var(--wp--preset--spacing--32)"),
+            ),
+            (json!({"left": 5}), Value::Null),
+            (json!([]), Value::Null),
+            (json!(true), Value::Null),
+            (json!("0"), json!("0")),
+            (
+                json!("var:preset|spacing|20"),
+                json!("var:preset|spacing|20"),
+            ),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(
+                sanitize_block_gap_value(Some(&input)).unwrap_or(Value::Null),
+                expected,
+                "{input}"
+            );
+        }
     }
 
     #[test]

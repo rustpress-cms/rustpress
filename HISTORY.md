@@ -1967,3 +1967,139 @@ Item 7 of the plan of 2026-11-30.
 - **Dependency audit.** RustSec published five advisories against `lettre` 0.11.24 (RUSTSEC-2026-0665 to -0669, among
   them header and SMTP command injection) and three against `serde_json` 1.0.154 (RUSTSEC-2026-0649, -0650, -0659);
   `Cargo.lock` moves to `lettre` 0.11.26 and `serde_json` 1.0.157, and `cargo audit` passes again.
+
+## WordPress 7.2: kses on the HTML API (2026-12-11)
+
+Part of the move to 7.2 (issue #121, branch `wp-7.2`).
+
+- **What changed in WordPress.** 7.2 rewrites `wp_kses()` on the HTML API (`wp_sanitize_html_kses()`, on by default
+  through `wp_kses_force_legacy_parser`): the content is tokenized like `WP_HTML_Tag_Processor` and every allowed tag
+  is written again by a new tag processor. Attributes therefore come out in the order of `sort_start_ascending()`
+  (the strcmp of ` name="value"`, so `class` before `style`), a value keeps its own escaping when sanitizing did not
+  change it (with character references normalized: `&#039;` becomes `&#39;`, a missing `;` is added, a lone `&` is
+  escaped), void tags lose ` /`, the contents of SCRIPT, STYLE, IFRAME and the other special atomic elements go with a
+  tag that is not allowed, a leading newline of PRE and LISTING is kept, foreign content (SVG, MathML) is only kept when
+  balanced, templates and PLAINTEXT are handled, and block comment delimiters are written again with their attributes
+  through `filter_block_kses_value()` (the pre_kses filters `wp_pre_kses_less_than()` and
+  `wp_pre_kses_block_attributes()` no longer run). `safecss_filter_attr()` takes `text-shadow`, `background-clip` and
+  the anchor positioning properties.
+- **Port.** `rustpress-core/src/html_api.rs` holds `WP_HTML_Decoder`, the tokenizer of `WP_HTML_Tag_Processor`
+  (comments of every kind, doctypes, processing instructions, funky comments, CDATA in foreign content, RCDATA, RAWTEXT
+  and script data) and the delimiter scan of `WP_Block_Processor`; `kses_json.rs` reads block attributes into PHP
+  arrays as `json_decode()` does (integer keys, lists, `-0`, big integers as floats) and writes them back like
+  `serialize_block_attributes()`, so `{}` becomes `[]` as in WordPress. `kses.rs` has the sanitizer itself; the legacy
+  splitting code is gone (`wp_kses_hair()` stays for `wp_rel_ugc()`).
+- **Checked.** 33,500 inputs (the goldens plus 30,000 random ones) through `wp_kses_post()`, `wp_kses_data()` and the
+  comment filters of the 7.2 reference: 0 differences. `dev/kses-golden.py` and `dev/kses-post-golden.py` run on Linux
+  as well now and also write the block golden of the pattern directory, the plugin description golden and 1,500 seeded
+  random cases. The goldens of ACF 6.8.10, WPForms Lite 2.0.4 and Complianz 7.5.6 were recorded again with the plugins
+  on 7.2 (their output passes through kses), and the Site Kit verification tag follows the sorted attributes.
+- **Post Terms.** The block passes its wrapper with prefix and suffix through `wp_kses_post()` as WordPress does, so the
+  wrapper's attributes are sorted (`class` before `style`); the golden pages are equal again.
+
+## WordPress 7.2: the front end (2026-12-11)
+
+Issue #121. yoshi chose a long-lived branch `wp-7.2` with the work split into parts, each with its own pull request
+against the branch; this entry is the part of the front end, the fixtures and the compat run.
+
+- **Version and reference.** `WORDPRESS_VERSION` is 7.2; `dev/seed.sh` installs with `WP_DEFAULT_THEME=twentytwentyfive`
+  so that 7.2's new default theme Ipsum does not replace the fixtures' theme. Sitemaps have no XSL stylesheets any
+  more. `dev/canonical_oracle.sh` is the Linux twin of the PowerShell oracle.
+- **Random content.** The `random` query var, `/random/` rewrite rules for `randomable` post types and the redirect
+  of `WP::handle_random()`. The pick itself is random, so the compat run compares only the redirect status.
+- **Block parser.** `parse_blocks()` runs on `WP_Block_Processor` in 7.2; the delimiter scan follows its
+  `next_delimiter()`, and the parser fixtures were re-recorded.
+- **Blocks.** Icon block and the icons REST, excerpts (list wrappers, footnotes removed through the HTML API), tabs,
+  gallery layouts and viewport styles, post navigation link, cover (video directives and module, numeric focal
+  points), button (background on the link), search (dimensions, shadow, gradient), navigation (submenu flag reset,
+  empty inner markup), video (autoplay through the `core/video` interactivity module), playlist (tracks need `src`),
+  image lightbox overlay, comment avatar shadow, post excerpt more text, term name, categories of unknown taxonomies.
+- **Block supports.** States and viewport custom CSS (`:hover` and friends, `@media` keys), layout (block gap
+  sanitizing, orientation overrides per viewport, grid gaps, child layout casts), position per viewport, the new
+  background support with `backgroundClip`, text shadow presets and values, fit text (module and directives), colors
+  without `has-background` when clipping to text. `safecss_filter_attr()` allows the new properties (background-clip,
+  text fill, text-shadow, anchor positioning).
+- **Global styles and scripts.** Text-shadow presets, split block gaps in block nodes, background clip declarations,
+  kebab-cased preset slugs in custom properties, the align margins of 7.2. Script modules other than the low-priority
+  ones print in the head without `fetchpriority`; jQuery Migrate is 3.6.0, now read from `script-loader.php` in block
+  themes and embeds too.
+- **Checked.** Comparisons of block markup for every changed block (published, compared, deleted),
+  `dev/block-states-compare.py` (runs on Linux now), the theme and block goldens. The compat run against 7.2 before
+  the kses part: 798 URLs, 701 identical; the unexpected differences were jQuery Migrate (fixed) and the attribute
+  order and `<br>` of the new `wp_kses()` (post terms, testimonial patterns), which the kses part (PR #123) covers;
+  the theme's patterns now pass `wp_kses_post()` and `wp_kses_data()` through that kses instead of printing the text as
+  it is.
+- **Not followed yet** (listed in PLAN.md): `data-wp-html` and island namespaces of the Interactivity API, theme.json
+  pseudo elements and form element states, the `reaction` avatar type, custom navigation overlays.
+
+## WordPress 7.2: new REST routes and abilities (2026-12-11)
+
+Part of the move to WordPress 7.2 (issue #121), compared with a 7.2 reference.
+
+- **Entity fields and actions.** `wp/v2/entity-fields` and `wp/v2/entity-actions` port the two controllers and
+  `WP_Entity_Fields_Registry` / `WP_Entity_Actions_Registry` (`edit/entities.rs`). The core definitions of
+  `wp-includes/build/scripts/core-fields` and `core-actions` are generated into `entity_definitions.json` by
+  `dev/gen-entity-definitions.sh`; what a post type supports, its formats and capabilities decide what applies, as in
+  WordPress. Visitors now get the 401 of WordPress for these routes and `wp/v2/view-config` instead of a 404.
+  `dev/rest-entities-compare.py` (visitor, administrator, editor, subscriber): 232 of 232 answers equal.
+- **Abilities.** `required_capabilities` and the list parameter `has_required_capabilities`; the run route no longer
+  applies `_fields`/`_embed` (`data_processing => false`); input goes through `WP_Ability::prepare_input()`, for which
+  `rest_validate_value_from_schema()` and `rest_sanitize_value_from_schema()` are ported (`schema.rs`). New abilities
+  `core/settings-get` (with `page_for_privacy_policy`, also new in `wp/v2/settings`), `core/users-query`
+  (`abilities_users.rs`) and `core/content-query` (`abilities_content.rs`), and the category `content`.
+  `dev/rest-abilities-compare.py`: 320 of 320 answers equal. `wp_block` supports `author` in 7.2.
+- **Index and schemas** come from the 7.2 reference (`dev/gen-rest-index.py`, `dev/gen-rest-schemas.py`); the locale
+  enum of the users routes keeps the four languages of the earlier recording. `golden_rest` gained the visitor answers
+  of the new routes.
+- **Editor.** The post and site editors import the script modules of the entity actions and fields (with
+  `@wordpress/a11y` and its live regions) and preload `entity-actions` and `entity-fields` for their post types
+  (`_wp_add_entity_*_modules_to_editor_script()`, `_wp_add_entity_preload_paths()`).
+- **Comments.** `status` is a list (`sanitize_comment_statuses()`), `parent` items must be 0 or more, and the new
+  `reaction` type is left out by default like `note`, also in `WP_Query`'s comment SQL, the comment counts of posts and
+  `get_lastcommentmodified()`. Notes carry a `reaction_summary` (`prefetch_reaction_summaries()`); the edit context
+  has the `wp:action-trash` link. Reactions are created only for oneself, on an open note of the same post, with a
+  known emoji key and once (409 otherwise); they can't be updated, and only their author deletes them while the
+  thread is open. In `rustpress-content`, trashing a note trashes its approved reactions and, for a top-level note,
+  its replies (recorded in `_wp_trash_meta_children` and restored with it); deleting a note deletes its reactions.
+  `wp_update_comment_count_now()` now also leaves out notes, which RustPress had counted since 7.1.
+  `dev/rest-comments-compare.py` 486 of 486 and `dev/rest-comments-write-compare.py` 216 of 216 answers and rows
+  equal (the write script gained the reaction, reply, move and untrash steps; its ID normalization skips the avatar
+  sizes).
+- **Posts and pages.** `get_available_actions()` adds `action-trash`, and for published pages that are neither the
+  homepage nor the posts page `action-set-homepage` and `action-set-posts-page`. Revisions use
+  `WP_REST_Revision_Meta_Fields`; the answers were already equal (only `footnotes` is revisioned).
+- **Not yet:** the `edit` context of media (`edit_root` and the older fields RustPress never had) and a check of the
+  new strings in de_DE.
+
+
+## WordPress 7.2 in the administration (2026-12-11)
+
+Branch `wp-7.2` (issue #121): the 119 changed files of `wp-admin`, compared screen by screen with a 7.2 reference.
+
+- **Notices.** `wp_get_admin_notice()` builds the tag with `WP_HTML_Tag_Processor`: the class comes first, then the
+  id, and repeated classes collapse. `settings_errors()` goes through `wp_admin_notice()` (type `updated` becomes
+  `success`, a custom type becomes classes, id `setting-error-CODE`); the term, post, media and comment messages, the
+  profile's pending e-mail notice (`new_user_email_admin_notice()` under the heading) and the hand-written notices
+  follow. `wp_get_admin_notice()` puts the new `id` before the `class`; `wp_admin_notice()` passes the notice through
+  the new `wp_kses_post()`, which sorts the attributes of the tags it rewrites (so the `class` comes first again) and
+  turns `&#038;` into `&#38;` (`notices::get_notice` and `notices::notice`). The trash notice of `edit.php` links to
+  the relative undo address like WordPress.
+- **Scripts and styles.** Nothing is concatenated any more: every admin page, the customizer and `wp-login.php`
+  print one tag per handle, and `load-styles.php`/`load-scripts.php` answer `410 Gone` with WordPress's text, also on
+  read-only sites. The compression test (`wp-compression-test` ajax, the `can_compress_scripts` check) is gone. The
+  list tables print `list_args` with `wp_print_inline_script_tag()`.
+- **Prefetching.** `wp_prefetch_admin_assets()`: on the Dashboard and the post lists the block editor's stylesheets
+  (when the user may edit and the type uses the block editor), on every `wp-login.php` screen the admin's head
+  scripts and stylesheets (and the editor's when `redirect_to` opens it), each with the fallback script. On the login
+  screen `wp-block-library` stands for `common.css`, as `wp_should_load_separate_core_block_assets()` is true there.
+- **Screens.** Settings (feed excerpt fieldset, search engine visibility, upload path colspan), Permalinks with the
+  new "Random base" (`wp_random_base`; saving it updates the option and flushes the rules), the Dashboard (icons from
+  `wp_get_icon()`, the glance list, no-drafts block, community events text), the profile (color scheme, heading
+  tabs, `aria-describedby`), menus and toolbar icons, the theme browser (screenshots, Previous/Next with context
+  `theme`, the disabled button), `theme-install.php` answering 403 without the capability, the customizer (device
+  buttons `aria-pressed="true|false"`, nav menu buttons in the new order, theme details labels), meta box reordering
+  (user option `meta_box_reordering`, screen options fieldset, ajax action), the login toggletip's hint bubble, and
+  the block editor's preloads and settings (`view-config`, `generate_animated_image_subsizes`,
+  `autoAttachMediaEnabled`, default editor styles).
+- **Media templates** were re-baked from 7.2 (`dev/bake-media.py` keeps the blank line and tab around them).
+- What stays open is listed in PLAN.md under "Following WordPress".

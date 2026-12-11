@@ -8,6 +8,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+rand.workspace = true
 rustpress-db.workspace = true
 rustpress-phpser.workspace = true
 chrono.workspace = true

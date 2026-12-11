@@ -468,7 +468,7 @@ impl LoginEnv<'_> {
         let rtl = self.site.is_rtl();
         let mut styles = default_styles(&self.loader);
         styles.enqueue("login");
-        let admin_styles = styles.print_admin_styles(true);
+        let admin_styles = styles.print_admin_styles(false);
         let language = self.site.language_tag();
         let mut lang_attrs = format!("lang=\"{}\"", esc_attr(&language));
         if rtl {
@@ -512,7 +512,7 @@ impl LoginEnv<'_> {
             for handle in head_scripts {
                 scripts.enqueue(handle);
             }
-            out.push_str(&scripts.print_head_scripts(true));
+            out.push_str(&scripts.print_head_scripts(false));
         }
         out.push_str(&admin_styles);
         // The RustPress logo above the form (`rustpress_core::brand`).
@@ -575,12 +575,12 @@ impl LoginEnv<'_> {
                 format!("<p>{}</p>", list[0].message)
             };
             out.push_str(&format!(
-                "<div id=\"login_error\" class=\"notice notice-error\">{inner}</div>"
+                "<div class=\"notice notice-error\" id=\"login_error\">{inner}</div>"
             ));
         }
         if !messages.is_empty() {
             out.push_str(&format!(
-                "<div id=\"login-message\" class=\"notice notice-info message\">{messages}</div>"
+                "<div class=\"notice notice-info message\" id=\"login-message\">{messages}</div>"
             ));
         }
         out
@@ -645,14 +645,10 @@ impl LoginEnv<'_> {
             ));
         }
         let options = options.trim_end_matches('\n');
-        // The fields the form keeps from the address: whether it is the dialog, where to go, which action.
-        let interim = request.request("interim-login").is_some();
+        // The fields the form keeps from the address: where to go and which action. WordPress 7.2 dropped the
+        // `interim-login` field, since the switcher never shows in the dialog.
         let mut hidden = String::new();
         for (condition, field) in [
-            (
-                interim,
-                "<input type=\"hidden\" name=\"interim-login\" value=\"1\" />".to_owned(),
-            ),
             (
                 request.get("redirect_to").is_some_and(|v| !v.is_empty()),
                 format!(
@@ -682,25 +678,156 @@ impl LoginEnv<'_> {
         )
     }
 
-    /// The scripts the page prints at the end (`wp_print_footer_scripts()`).
-    fn footer_scripts(&self, enqueue: &[&str]) -> String {
-        self.footer_scripts_after(&[], enqueue)
+    /// The scripts the page prints at the end (`wp_print_footer_scripts()`) and the prefetching after them.
+    fn footer_scripts(&self, request: &LoginRequest, enqueue: &[&str]) -> String {
+        self.footer_scripts_after(request, &[], enqueue)
     }
 
     /// The scripts of the head and the footer come from one queue: what the head printed is not printed again.
-    pub(crate) fn footer_scripts_after(&self, head: &[&str], enqueue: &[&str]) -> String {
+    /// `wp_prefetch_admin_assets()` follows on `login_footer` at priority 21.
+    pub(crate) fn footer_scripts_after(
+        &self,
+        request: &LoginRequest,
+        head: &[&str],
+        enqueue: &[&str],
+    ) -> String {
         let mut scripts = default_scripts(&self.loader);
         self.user_settings(&mut scripts);
         for handle in head {
             scripts.enqueue(handle);
         }
         if !head.is_empty() {
-            let _ = scripts.print_head_scripts(true);
+            let _ = scripts.print_head_scripts(false);
         }
         for handle in enqueue {
             scripts.enqueue(handle);
         }
-        scripts.print_footer_scripts(true)
+        let mut out = scripts.print_footer_scripts(false);
+        out.push_str(&self.prefetch_admin_assets(request, &scripts));
+        out
+    }
+
+    /// `wp_prefetch_admin_assets()` on the login screen: when the login lands in the admin of this host and
+    /// scheme, the stylesheets and head scripts of every admin screen (and those of the block editor when it
+    /// lands there) that this page does not load, as prefetch links, and the fallback script.
+    fn prefetch_admin_assets(&self, request: &LoginRequest, scripts: &crate::Scripts) -> String {
+        let admin_url = self.admin_url();
+        let next_screen = match request.request("redirect_to").filter(|v| !v.is_empty()) {
+            Some(to) => validate_redirect(self.site, to, &admin_url),
+            None => admin_url.clone(),
+        };
+        let admin = parse_url(&admin_url);
+        let next = parse_url(&next_screen);
+        let mut next_path = next.path.to_owned();
+        if !next_path.ends_with('/') {
+            next_path.push('/');
+        }
+        if admin.path.is_empty() || !next_path.starts_with(admin.path) {
+            return String::new();
+        }
+        if let Some(host) = next.host {
+            let default_port = |scheme: &str| match scheme {
+                "http" => Some(80),
+                "https" => Some(443),
+                _ => None,
+            };
+            let admin_scheme = admin.scheme.unwrap_or_default().to_ascii_lowercase();
+            let next_scheme = next.scheme.unwrap_or_default().to_ascii_lowercase();
+            if !host.eq_ignore_ascii_case(admin.host.unwrap_or_default())
+                || next_scheme != admin_scheme
+                || next.port.or(default_port(&next_scheme))
+                    != admin.port.or(default_port(&admin_scheme))
+            {
+                return String::new();
+            }
+        }
+        let file = next.path.rsplit('/').next().unwrap_or_default();
+        // `wp_parse_str()`.
+        let decode = |s: &str| {
+            String::from_utf8_lossy(&rustpress_core::rewrite::urldecode(s.as_bytes())).into_owned()
+        };
+        let query: Vec<(String, String)> = next
+            .query
+            .split('&')
+            .filter(|pair| !pair.is_empty())
+            .map(|pair| {
+                let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+                (decode(k), decode(v))
+            })
+            .collect();
+        let query_arg = |name: &str| {
+            query
+                .iter()
+                .rev()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.as_str())
+        };
+        let mut block_editor =
+            file == "post-new.php" || (file == "post.php" && query_arg("action") == Some("edit"));
+        if block_editor {
+            let post_type = query_arg("post_type").unwrap_or("post");
+            let supported = match post_type {
+                "post" | "page" => true,
+                other => self
+                    .site
+                    .types
+                    .post_type(other)
+                    .is_some_and(|t| t.show_in_rest && t.supports("editor")),
+            };
+            block_editor = supported
+                && self
+                    .site
+                    .plugins
+                    .use_block_editor_for_post_type(self.site, post_type, true);
+        }
+        let mut style_roots = vec![
+            "wp-admin",
+            "buttons",
+            "admin-bar",
+            "wp-auth-check",
+            "wp-commands",
+        ];
+        if block_editor {
+            style_roots.extend([
+                "wp-edit-post",
+                "wp-block-directory",
+                "wp-format-library",
+                "editor-buttons",
+                "media-views",
+                "imgareaselect",
+            ]);
+        }
+        // The login screen is no admin screen: `wp_should_load_separate_core_block_assets()` is true there (for a block
+        // theme, and for a classic one through `wp_load_classic_theme_block_styles_on_demand()`), so
+        // `wp-block-library` stands for `common.css`.
+        let mut loader = self.loader.clone();
+        loader.separate_block_assets = true;
+        let mut styles = default_styles(&loader);
+        styles.enqueue("login");
+        let _ = styles.print_admin_styles(false);
+        let mut resources: Vec<(String, &str)> = Vec::new();
+        for href in scripts.prefetch_srcs(&["jquery", "utils"]) {
+            resources.push((href, "script"));
+        }
+        for href in styles.prefetch_hrefs(&style_roots) {
+            resources.push((href, "style"));
+        }
+        let mut seen: Vec<String> = Vec::new();
+        let mut out = String::new();
+        for (href, kind) in resources {
+            let href = esc_url(&href);
+            if href.is_empty() || seen.contains(&href) {
+                continue;
+            }
+            out.push_str(&format!(
+                "<link rel='prefetch' href='{href}' as='{kind}' />\n"
+            ));
+            seen.push(href);
+        }
+        if !out.is_empty() {
+            out.push_str(crate::chrome::PREFETCH_SCRIPT);
+        }
+        out
     }
 
     /// The data `wp_default_scripts()` gives `utils`: where the cookies of the settings go.
@@ -950,7 +1077,7 @@ impl LoginEnv<'_> {
                     );
                 page = page.replace("<body class=\"login no-js login-action-login wp-core-ui admin-color-modern interim-login locale", "<body class=\"login no-js login-action-login wp-core-ui admin-color-modern interim-login interim-login-success locale");
                 page.push_str("\t\t\t\t</div>\n\t\t\t\t");
-                page.push_str(&self.footer_scripts(&[]));
+                page.push_str(&self.footer_scripts(request, &[]));
                 page.push_str("\t\t\t\t</body></html>\n\t\t\t\t");
                 response.body = page;
                 return response;
@@ -1186,7 +1313,7 @@ impl LoginEnv<'_> {
                 &[],
             ));
         }
-        body.push_str(&self.footer_scripts(&["user-profile", "wp-tooltip"]));
+        body.push_str(&self.footer_scripts(request, &["user-profile", "wp-tooltip"]));
         body.push_str("\t</body>\n\t</html>\n\t");
         response.body = body;
         response
@@ -1287,11 +1414,12 @@ impl LoginEnv<'_> {
     }
 }
 
-/// `wp_get_toggletip()` for the default button.
+/// `wp_get_toggletip()` for the default button; WordPress 7.2 adds the hint bubble with the label.
 fn toggletip(content: &str, id: &str, label: &str, close: &str) -> String {
     let text = esc_html(content);
+    let hint = esc_html(label);
     format!(
-        "<span class=\"wp-tooltip wp-is-toggletip\">\n\t\t\t\t<button aria-haspopup=\"dialog\" aria-label=\"{label}\" class=\"wp-tooltip__toggle\" popovertarget=\"{id}\" type=\"button\"><span aria-hidden=\"true\" class=\"dashicons dashicons-editor-help\"></span></button>\n\t\t\t\t<span popover=\"auto\" id=\"{id}\" class=\"wp-tooltip__bubble\" role=\"dialog\" aria-label=\"{label}\" tabindex=\"-1\" autofocus><span id=\"{id}-text\" class=\"wp-tooltip__text\">{text}</span><button type=\"button\" class=\"wp-tooltip__close\" popovertarget=\"{id}\" popovertargetaction=\"hide\" aria-label=\"{close}\"><span class=\"dashicons dashicons-no-alt\" aria-hidden=\"true\"></span></button></span></span>"
+        "<span class=\"wp-tooltip wp-is-toggletip\">\n\t\t\t\t<button aria-haspopup=\"dialog\" aria-label=\"{label}\" class=\"wp-tooltip__toggle\" popovertarget=\"{id}\" type=\"button\"><span aria-hidden=\"true\" class=\"dashicons dashicons-editor-help\"></span></button>\n\t\t\t\t<span popover=\"hint\" id=\"{id}-hint\" class=\"wp-tooltip__bubble wp-tooltip__hint\" aria-hidden=\"true\"><span class=\"wp-tooltip__text\">{hint}</span></span><span popover=\"auto\" id=\"{id}\" class=\"wp-tooltip__bubble\" role=\"dialog\" aria-label=\"{label}\" tabindex=\"-1\" autofocus><span id=\"{id}-text\" class=\"wp-tooltip__text\">{text}</span><button type=\"button\" class=\"wp-tooltip__close\" popovertarget=\"{id}\" popovertargetaction=\"hide\" aria-label=\"{close}\"><span class=\"dashicons dashicons-no-alt\" aria-hidden=\"true\"></span></button></span></span>"
     )
 }
 
@@ -1340,6 +1468,59 @@ pub async fn handle(env: &LoginEnv<'_>, request: &LoginRequest) -> LoginResponse
 
 #[allow(dead_code)]
 fn unused(_: Ver, _: &[(&str, Attr)]) {}
+
+/// The parts of an address that `wp_parse_url()` gives `wp_prefetch_admin_assets()`.
+struct UrlParts<'a> {
+    scheme: Option<&'a str>,
+    host: Option<&'a str>,
+    port: Option<u16>,
+    path: &'a str,
+    query: &'a str,
+}
+
+/// `wp_parse_url()` for an absolute, protocol-relative or relative address.
+fn parse_url(url: &str) -> UrlParts<'_> {
+    let url = url.split('#').next().unwrap_or_default();
+    let (rest, query) = url.split_once('?').unwrap_or((url, ""));
+    let (scheme, rest) = match rest.split_once("://") {
+        Some((scheme, rest))
+            if !scheme.is_empty()
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) =>
+        {
+            (Some(scheme), Some(rest))
+        }
+        _ => (None, rest.strip_prefix("//")),
+    };
+    let Some(rest) = rest else {
+        return UrlParts {
+            scheme,
+            host: None,
+            port: None,
+            path: url.split('?').next().unwrap_or_default(),
+            query,
+        };
+    };
+    let (authority, path) = match rest.find('/') {
+        Some(at) => (&rest[..at], &rest[at..]),
+        None => (rest, ""),
+    };
+    let hostport = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let (host, port) = match hostport.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => {
+            (host, port.parse().ok())
+        }
+        _ => (hostport, None),
+    };
+    UrlParts {
+        scheme,
+        host: Some(host),
+        port,
+        path,
+        query,
+    }
+}
 
 #[cfg(test)]
 mod redirect_tests {

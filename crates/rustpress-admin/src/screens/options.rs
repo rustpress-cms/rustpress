@@ -460,7 +460,8 @@ pub async fn handle(ctx: &Ctx<'_>) -> AdminResponse {
             writer.update_option("admin_email", email).await.or_log();
             writer.delete_option("adminhash").await.or_log();
             writer.delete_option("new_admin_email").await.or_log();
-            target = "options-general.php?updated=true";
+            // WordPress 7.2 adds `admin_email_updated` for the notice of the confirmed change.
+            target = "options-general.php?updated=true&admin_email_updated=true";
         }
         return redirect(&ctx.admin_url(target));
     }

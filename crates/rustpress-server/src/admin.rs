@@ -6,7 +6,7 @@ use std::path::Path;
 use axum::body::Body;
 use axum::http::{HeaderMap, HeaderValue, Response, StatusCode, header};
 use rustpress_admin::login::{self, LanguageOption, LoginEnv, LoginRequest};
-use rustpress_admin::registry::{LoaderEnv, default_scripts, default_styles};
+use rustpress_admin::registry::LoaderEnv;
 use rustpress_auth::{Auth, Roles, Salts};
 use rustpress_core::Site;
 use rustpress_core::rewrite::urldecode;
@@ -474,6 +474,7 @@ pub async fn front_toolbar(
                     pending_comments: pending,
                     logout_nonce: logout_nonce.clone(),
                     site_icon: site_icon.clone(),
+                    includes: loaded.theme.wp_root.join("wp-includes"),
                     ..Default::default()
                 };
                 if [&site.settings.stylesheet, &site.settings.template]
@@ -1161,188 +1162,15 @@ fn plain(status: StatusCode, text: &'static str) -> Response<Body> {
     response
 }
 
-/// The `load` parameter of `load-styles.php` / `load-scripts.php`: sorted chunks joined, cleaned, split.
-fn load_list(query: &str) -> Vec<String> {
-    let mut chunks: Vec<(String, String)> = pairs_of(query)
-        .into_iter()
-        .filter_map(|(k, v)| {
-            k.strip_prefix("load[")
-                .and_then(|r| r.strip_suffix(']'))
-                .map(|name| (name.to_owned(), v))
-        })
-        .collect();
-    if chunks.is_empty() {
-        chunks = pairs_of(query)
-            .into_iter()
-            .filter(|(k, _)| k == "load")
-            .collect();
-    }
-    chunks.sort_by(|a, b| a.0.cmp(&b.0));
-    let joined: String = chunks.into_iter().map(|(_, v)| v).collect();
-    let cleaned: String = joined
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ',' | '_' | '-'))
-        .collect();
-    let mut out: Vec<String> = Vec::new();
-    for handle in cleaned.split(',') {
-        if !out.iter().any(|h| h == handle) {
-            out.push(handle.to_owned());
-        }
-    }
-    out
-}
-
-fn static_reply(content_type: &'static str, etag: &str, body: String) -> Response<Body> {
-    let mut response = Response::new(Body::from(body));
-    let headers = response.headers_mut();
-    if let Ok(value) = HeaderValue::from_str(etag) {
-        headers.insert(header::ETAG, value);
-    }
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
-    let expires = chrono_like_http_date(now() + 31_536_000);
-    if let Ok(value) = HeaderValue::from_str(&expires) {
-        headers.insert(header::EXPIRES, value);
-    }
-    headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=31536000"),
-    );
-    response
-}
-
-/// An HTTP date (`Sun, 06 Nov 1994 08:49:37 GMT`).
-fn chrono_like_http_date(timestamp: i64) -> String {
-    const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let days = timestamp.div_euclid(86_400);
-    let secs = timestamp.rem_euclid(86_400);
-    // civil from days
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let mut year = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    if month <= 2 {
-        year += 1;
-    }
-    format!(
-        "{}, {day:02} {} {year} {:02}:{:02}:{:02} GMT",
-        DAYS[days.rem_euclid(7) as usize],
-        MONTHS[(month - 1) as usize],
-        secs / 3600,
-        (secs % 3600) / 60,
-        secs % 60
-    )
-}
-
-fn not_modified(etag: &str, headers: &HeaderMap) -> Option<Response<Body>> {
-    let sent = headers
-        .get(header::IF_NONE_MATCH)
-        .and_then(|v| v.to_str().ok())?;
-    if sent.replace('\\', "") != etag {
-        return None;
-    }
-    let mut response = Response::new(Body::empty());
-    *response.status_mut() = StatusCode::NOT_MODIFIED;
-    Some(response)
-}
-
-/// A file of a registered script or style. The sources come from `script-loader.php`, not from the request (that only
-/// names handles); they are still kept below the root. Read through the file cache: every admin page loads them.
-fn read_file(root: &Path, relative: &str) -> String {
-    let relative = relative.trim_start_matches('/');
-    if relative.split(['/', '\\']).any(|segment| segment == "..") {
-        return String::new();
-    }
-    rustpress_core::files::read(&root.join(relative))
-        .map(|text| text.to_string())
-        .unwrap_or_default()
-}
-
-/// `wp-admin/load-styles.php`.
-pub fn load_styles(
-    loaded: &Loaded,
-    config: &Config,
-    query: &str,
-    headers: &HeaderMap,
-) -> Response<Body> {
-    let Some(parts) = &loaded.admin else {
-        return plain(StatusCode::NOT_FOUND, "Not Found");
-    };
-    let load = load_list(query);
-    if load.iter().all(String::is_empty) {
-        return plain(StatusCode::BAD_REQUEST, "");
-    }
-    let rtl = pairs_of(query)
-        .iter()
-        .any(|(k, v)| k == "dir" && v == "rtl");
-    let styles = default_styles(&parts.loader);
-    let etag = styles.deps.etag(&load, &parts.loader.version);
-    if let Some(response) = not_modified(&etag, headers) {
-        return response;
-    }
-    let mut out = String::new();
-    for handle in &load {
-        let Some(style) = styles.deps.get(handle) else {
-            continue;
-        };
-        let Some(src) = style.src.as_deref().filter(|s| !s.is_empty()) else {
-            continue;
-        };
-        let mut path = src.to_owned();
-        if rtl && style.extra.get("rtl").is_some_and(|e| e.truthy()) {
-            path = path.replace(".min.css", "-rtl.min.css");
-        }
-        let content = format!("{}\n", read_file(&config.wp_root, &path));
-        if src.starts_with("/wp-includes/css/") {
-            out.push_str(
-                &content
-                    .replace("../images/", "../wp-includes/images/")
-                    .replace("../js/tinymce/", "../wp-includes/js/tinymce/")
-                    .replace("../fonts/", "../wp-includes/fonts/"),
-            );
+/// `wp-admin/load-styles.php` and `wp-admin/load-scripts.php`: WordPress 7.2 no longer concatenates and answers
+/// `410 Gone` without loading itself, for links that still point there.
+pub fn concatenation_gone(styles: bool) -> Response<Body> {
+    plain(
+        StatusCode::GONE,
+        if styles {
+            "Styles are no longer concatenated."
         } else {
-            out.push_str(&content.replace("../images/", "images/"));
-        }
-    }
-    static_reply("text/css; charset=UTF-8", &etag, out)
-}
-
-/// `wp-admin/load-scripts.php`.
-pub fn load_scripts(
-    loaded: &Loaded,
-    config: &Config,
-    query: &str,
-    headers: &HeaderMap,
-) -> Response<Body> {
-    let Some(parts) = &loaded.admin else {
-        return plain(StatusCode::NOT_FOUND, "Not Found");
-    };
-    let load = load_list(query);
-    if load.iter().all(String::is_empty) {
-        return plain(StatusCode::BAD_REQUEST, "");
-    }
-    let scripts = default_scripts(&parts.loader);
-    let etag = scripts.deps.etag(&load, &parts.loader.version);
-    if let Some(response) = not_modified(&etag, headers) {
-        return response;
-    }
-    let mut out = String::new();
-    for handle in &load {
-        let Some(script) = scripts.deps.get(handle) else {
-            continue;
-        };
-        out.push_str(&read_file(
-            &config.wp_root,
-            script.src.as_deref().unwrap_or_default(),
-        ));
-        out.push('\n');
-    }
-    static_reply("application/javascript; charset=UTF-8", &etag, out)
+            "Scripts are no longer concatenated."
+        },
+    )
 }

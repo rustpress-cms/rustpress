@@ -264,7 +264,8 @@ impl AdminMenu {
                     if icon == "none"
                         || icon == "div"
                         || icon.starts_with("data:image/svg+xml;base64,")
-                        || icon.starts_with("dashicons-") =>
+                        || icon.starts_with("dashicons-")
+                        || rustpress_blocks::dynamic::icon::is_valid_icon_name(icon) =>
                 {
                     icon.to_owned()
                 }
@@ -418,11 +419,16 @@ impl AdminMenu {
                 "themes.php",
             ),
         );
+        // WordPress 7.2 lists the theme installer under Appearance (single sites) and moves the entries after it
+        // one place down.
+        let mut add_theme = sub(6, &tr("Add Theme"), "install_themes", "theme-install.php");
+        add_theme.classes = "hide-if-no-js".to_owned();
+        menu.add_sub("themes.php", add_theme);
         if ctx.block_theme {
             menu.add_sub(
                 "themes.php",
                 sub(
-                    6,
+                    7,
                     &site.trx("Editor", "site editor menu item"),
                     "edit_theme_options",
                     "site-editor.php",
@@ -432,7 +438,7 @@ impl AdminMenu {
             menu.add_sub(
                 "themes.php",
                 sub(
-                    6,
+                    7,
                     &site.trx("Design", "design menu item"),
                     "edit_theme_options",
                     "site-editor.php",
@@ -456,7 +462,7 @@ impl AdminMenu {
             menu.add_sub(
                 "themes.php",
                 hidden(sub(
-                    7,
+                    8,
                     &tr("Customize"),
                     "edit_theme_options",
                     &rustpress_core::formatting::esc_url(&customize),
@@ -464,15 +470,15 @@ impl AdminMenu {
             );
             menu.add_sub(
                 "themes.php",
-                sub(8, &tr("Widgets"), "edit_theme_options", "widgets.php"),
+                sub(9, &tr("Widgets"), "edit_theme_options", "widgets.php"),
             );
             menu.add_sub(
                 "themes.php",
-                sub(9, &tr("Fonts"), "edit_theme_options", "font-library.php"),
+                sub(10, &tr("Fonts"), "edit_theme_options", "font-library.php"),
             );
             menu.add_sub(
                 "themes.php",
-                sub(10, &tr("Menus"), "edit_theme_options", "nav-menus.php"),
+                sub(11, &tr("Menus"), "edit_theme_options", "nav-menus.php"),
             );
             let header = format!("{customize}&autofocus%5Bcontrol%5D=header_image");
             menu.add_sub(
@@ -510,7 +516,7 @@ impl AdminMenu {
         } else {
             menu.add_sub(
                 "themes.php",
-                sub(9, &tr("Fonts"), "edit_theme_options", "font-library.php"),
+                sub(10, &tr("Fonts"), "edit_theme_options", "font-library.php"),
             );
         }
         let plugin_count = if user.can("update_plugins") {
@@ -890,6 +896,7 @@ impl AdminMenu {
     pub fn render(
         &self,
         site: &Site,
+        includes: &std::path::Path,
         self_file: &str,
         parent_file: &str,
         submenu_file: Option<&str>,
@@ -956,6 +963,10 @@ impl AdminMenu {
             let mut img_class = " dashicons-before".to_owned();
             let mut img_style = String::new();
             if !item.icon.is_empty() {
+                let icon_name = rustpress_blocks::dynamic::icon::admin_icon_name_for_dashicon(
+                    includes, &item.icon,
+                )
+                .unwrap_or_else(|| item.icon.clone());
                 img = format!(
                     "<img src=\"{}\" alt=\"\" />",
                     rustpress_core::formatting::esc_url(&item.icon)
@@ -969,6 +980,21 @@ impl AdminMenu {
                         esc_attr(&item.icon)
                     );
                     img_class = " svg".to_owned();
+                } else if rustpress_blocks::dynamic::icon::is_valid_icon_name(&icon_name) {
+                    // WordPress 7.2: an icon name, or a Dashicon with a replacement in `core-admin`, is printed as
+                    // inline SVG; an unknown one leaves the image empty.
+                    img = "<br />".to_owned();
+                    let icon = rustpress_blocks::dynamic::icon::wp_get_icon(
+                        includes,
+                        &icon_name,
+                        Some(24),
+                        "",
+                        "",
+                    );
+                    if !icon.is_empty() {
+                        img = icon;
+                        img_class = " dashicons-before svg-icon".to_owned();
+                    }
                 } else if item.icon.starts_with("dashicons-") {
                     img = "<br />".to_owned();
                     img_class = format!(
@@ -1034,8 +1060,9 @@ impl AdminMenu {
             out.push_str("</li>");
         }
         out.push_str(&format!(
-            "<li id=\"collapse-menu\" class=\"hide-if-no-js\"><button type=\"button\" id=\"collapse-button\" aria-label=\"{}\" aria-expanded=\"true\"><span class=\"collapse-button-icon\" aria-hidden=\"true\"></span><span class=\"collapse-button-label\">{}</span></button></li>",
+            "<li id=\"collapse-menu\" class=\"hide-if-no-js\"><button type=\"button\" id=\"collapse-button\" aria-label=\"{}\" aria-expanded=\"true\"><span class=\"collapse-button-icon\" aria-hidden=\"true\">{}</span><span class=\"collapse-button-label\">{}</span></button></li>",
             esc_attr(&site.tr("Collapse Main Menu")),
+            rustpress_blocks::dynamic::icon::wp_get_icon(includes, "core-admin/chevron-left", Some(24), "", ""),
             site.tr("Collapse Menu")
         ));
         out

@@ -3,6 +3,7 @@
 use super::{Content, ContentError, Result};
 use crate::sanitize;
 use rustpress_db::Val;
+use rustpress_phpser::{Key, Value};
 
 /// The values of `wp_update_comment()`; `None` keeps the stored value.
 #[derive(Debug, Clone, Default)]
@@ -44,7 +45,7 @@ impl Content<'_> {
         Ok(true)
     }
 
-    /// `wp_trash_comment()`.
+    /// `wp_trash_comment()`, with the 7.2 cascade of notes to their reactions and replies.
     pub async fn trash_comment(&self, id: u64) -> Result<bool> {
         let Some(comment) = self.db.comment_any(id).await? else {
             return Ok(false);
@@ -73,10 +74,70 @@ impl Content<'_> {
                 ],
             )
             .await?;
-        self.set_comment_status(id, "trash").await
+        if !self.set_comment_status(id, "trash").await? {
+            return Ok(false);
+        }
+        if comment.comment_type != "note" {
+            return Ok(true);
+        }
+        // 7.2: a note takes its approved reactions to the trash.
+        for reaction in self
+            .db
+            .comment_children_of_type(id, "reaction", &["1"])
+            .await?
+        {
+            Box::pin(self.trash_comment(reaction)).await?;
+        }
+        if comment.comment_parent != 0 {
+            return Ok(true);
+        }
+        // A top-level note also trashes its replies and records them in `_wp_trash_meta_children`, so that they
+        // come back with it; replies already in the trash stay there (status `all` leaves them out anyway).
+        let children = self
+            .db
+            .comment_children_of_type(id, "note", &["0", "1"])
+            .await?;
+        self.writer
+            .delete_rows_where(
+                "commentmeta",
+                &format!("comment_id = {id} AND meta_key = '_wp_trash_meta_children'"),
+            )
+            .await?;
+        if !children.is_empty() {
+            let list = Value::Array(
+                children
+                    .iter()
+                    .enumerate()
+                    .map(|(i, child)| (Key::Int(i as i64), Value::Int(*child as i64)))
+                    .collect(),
+            );
+            self.writer
+                .insert_row(
+                    "commentmeta",
+                    &[
+                        ("comment_id", Val::Int(id as i64)),
+                        ("meta_key", Val::Str("_wp_trash_meta_children".into())),
+                        (
+                            "meta_value",
+                            Val::Str(
+                                String::from_utf8_lossy(&rustpress_phpser::serialize(&list))
+                                    .into_owned(),
+                            ),
+                        ),
+                    ],
+                )
+                .await?;
+        }
+        let mut success = true;
+        for child in children {
+            if !Box::pin(self.trash_comment(child)).await? {
+                success = false;
+            }
+        }
+        Ok(success)
     }
 
-    /// `wp_untrash_comment()`.
+    /// `wp_untrash_comment()`, with the 7.2 restore of a top-level note's replies.
     pub async fn untrash_comment(&self, id: u64) -> Result<bool> {
         let Some(comment) = self.db.comment_any(id).await? else {
             return Ok(false);
@@ -100,7 +161,47 @@ impl Content<'_> {
             )
             .await?;
         self.update_comment_count(comment.comment_post_id).await?;
-        Ok(true)
+        if comment.comment_type != "note" || comment.comment_parent != 0 {
+            return Ok(true);
+        }
+        // 7.2: a top-level note brings back the replies that went to the trash with it.
+        let children = self
+            .db
+            .comment_meta_value(id, "_wp_trash_meta_children")
+            .await?;
+        self.writer
+            .delete_rows_where(
+                "commentmeta",
+                &format!("comment_id = {id} AND meta_key = '_wp_trash_meta_children'"),
+            )
+            .await?;
+        let Some(Ok(Value::Array(children))) =
+            children.map(|raw| rustpress_phpser::unserialize(raw.as_bytes()))
+        else {
+            return Ok(true);
+        };
+        let mut success = true;
+        for (_, child) in children {
+            let child_id = match child {
+                Value::Int(n) => n.max(0) as u64,
+                Value::Str(s) => String::from_utf8_lossy(&s).trim().parse().unwrap_or(0),
+                _ => 0,
+            };
+            // Skip replies that were deleted, moved or restored in the meantime.
+            let Some(reply) = self.db.comment_any(child_id).await? else {
+                continue;
+            };
+            if reply.comment_type != "note"
+                || reply.comment_parent != id
+                || reply.comment_approved != "trash"
+            {
+                continue;
+            }
+            if !Box::pin(self.untrash_comment(child_id)).await? {
+                success = false;
+            }
+        }
+        Ok(success)
     }
 
     /// `wp_spam_comment()`.
@@ -167,6 +268,16 @@ impl Content<'_> {
         let Some(comment) = self.db.comment_any(id).await? else {
             return Ok(false);
         };
+        // 7.2: a note's reactions go with it, whatever their status.
+        if comment.comment_type == "note" {
+            for reaction in self
+                .db
+                .comment_children_of_type(id, "reaction", &[])
+                .await?
+            {
+                Box::pin(self.delete_comment(reaction)).await?;
+            }
+        }
         for child in self.db.comment_children(id).await? {
             self.writer
                 .update_rows(

@@ -221,6 +221,80 @@ fn regex_replace(
 }
 
 impl Site {
+    /// `WP::redirect_random_search()` (7.2): a search request with the `random` query variable goes to the search
+    /// without it (301). The query string is that of the request (`$_GET`); where a random content rule matched, the
+    /// path gives way to the query variables it was rewritten to. `None` when nothing would change.
+    pub fn random_search_redirect(&self, q: &QueryResult) -> Option<String> {
+        let vars = &q.vars;
+        if !vars.has("random") || !vars.has("s") {
+            return None;
+        }
+        if ["robots", "favicon", "sitemap", "feed", "tb"]
+            .iter()
+            .any(|key| vars.get(key).is_some())
+        {
+            return None;
+        }
+        let request = crate::rewrite::request_path(&q.url_path, &self.settings.home_path());
+        let mut requested_path = String::new();
+        if !request.is_empty() {
+            // Characters that are not safe in a redirect are encoded, without decoding the path.
+            for c in request.chars() {
+                if c.is_ascii_alphanumeric() || "-._~+%/".contains(c) {
+                    requested_path.push(c);
+                } else {
+                    requested_path.push_str(&rawurlencode(&c.to_string()));
+                }
+            }
+            requested_path = self.user_trailingslashit(&requested_path);
+            let root = if self
+                .settings
+                .permalink_structure
+                .trim_start_matches('/')
+                .starts_with("index.php")
+            {
+                "index.php/"
+            } else {
+                ""
+            };
+            if !root.is_empty() && !requested_path.starts_with(root) {
+                requested_path = format!("{root}{requested_path}");
+            }
+        }
+        let get = parse_qs(&q.raw_query);
+        let mut args = get.clone();
+        let mut path = requested_path.as_str();
+        if q.random_rule {
+            path = "";
+            // `array_merge( $_GET, $this->query_vars )`, the query variables in the order WordPress reads them.
+            for (key, value) in crate::query::ordered_public_vars(vars) {
+                match args.iter_mut().find(|(k, _)| *k == key) {
+                    Some(existing) => existing.1 = value,
+                    None => args.push((key, value)),
+                }
+            }
+        }
+        args.retain(|(k, _)| k != "random");
+        // `add_query_arg( urlencode_query_args( ... ), home_url( '/' . $path ) )`.
+        let build = |pairs: &[(String, String)], path: &str| {
+            let query = pairs
+                .iter()
+                // `_http_build_query()` writes an empty value as the bare name.
+                .map(|(k, v)| match v.as_str() {
+                    "" => php_urlencode(k),
+                    v => format!("{}={}", php_urlencode(k), php_urlencode(v)),
+                })
+                .collect::<Vec<_>>()
+                .join("&");
+            join(&self.home_url(&format!("/{path}")), &query)
+        };
+        let location = build(&args, path);
+        if build(&get, &requested_path) == location {
+            return None;
+        }
+        Some(location)
+    }
+
     /// The canonical `path?query` for a request, or `None` if the request is canonical.
     /// [Self::canonical_redirect] as a request sees it. WordPress builds the target of paging and feed
     /// redirects without the port of the site and then finds that it still is not canonical (its
@@ -927,12 +1001,7 @@ impl Site {
         }
 
         // Remove trailing slash for robots.txt or sitemap requests.
-        if f.is_robots
-            || q.vars.get("sitemap").is_some_and(|v| !v.is_empty())
-            || q.vars
-                .get("sitemap-stylesheet")
-                .is_some_and(|v| !v.is_empty())
-        {
+        if f.is_robots || q.vars.get("sitemap").is_some_and(|v| !v.is_empty()) {
             rpath = untrailingslashit(&rpath);
         }
 

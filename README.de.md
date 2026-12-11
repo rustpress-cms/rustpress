@@ -28,7 +28,7 @@ Unterstützt werden **Block-Themes** (`theme.json` + HTML-Templates; geprüft mi
 
 ```text
 $ RUSTPRESS_DATABASE_URL=mysql://user:pass@localhost/wordpress RUSTPRESS_WP_ROOT=/var/www/html rustpress check
-[ok  ] WordPress files 7.1.5: the release RustPress follows
+[ok  ] WordPress files 7.2: the release RustPress follows
 [ok  ] Address: https://example.com (stored in the database; requests for another host are redirected there, define WP_HOME and WP_SITEURL to try the site elsewhere)
 [ok  ] Theme twentytwentyfive: block theme, runs as it is
 [ok  ] Plugin wordpress-seo/wp-seo.php 28.8: native module
@@ -123,7 +123,7 @@ cp .env.example .env          # Passwort und Adresse eintragen
 docker compose up -d          # legt ./wordpress mit den WordPress-Dateien an
 ```
 
-Compose nimmt das veröffentlichte Image (`ghcr.io/rustpress-cms/rustpress:0.5`) und die Dateien von WordPress 7.1.5, dem Release, dem RustPress folgt; `docker compose build` baut das Image stattdessen aus dem Checkout. Danach die Seite im Browser öffnen und dem Installer folgen. Für eine bestehende Seite zeigt `WORDPRESS_DIR` in `.env` auf ihren WordPress-Ordner, und ihr Datenbank-Dump wird vor dem ersten Start eingespielt:
+Compose nimmt das veröffentlichte Image (`ghcr.io/rustpress-cms/rustpress:0.5`) und die Dateien von WordPress 7.2, dem Release, dem RustPress folgt; `docker compose build` baut das Image stattdessen aus dem Checkout. Danach die Seite im Browser öffnen und dem Installer folgen. Für eine bestehende Seite zeigt `WORDPRESS_DIR` in `.env` auf ihren WordPress-Ordner, und ihr Datenbank-Dump wird vor dem ersten Start eingespielt:
 
 ```sh
 docker compose up -d db

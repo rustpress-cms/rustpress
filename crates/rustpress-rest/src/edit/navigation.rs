@@ -43,7 +43,7 @@ impl Rest<'_> {
                 };
                 let data = PostData {
                     post_content: Some("<!-- wp:page-list /-->".into()),
-                    post_title: Some(self.site.trx("Navigation", "Title of a Navigation menu")),
+                    post_title: Some(self.site.trx("Main", "Title of a Navigation menu")),
                     post_name: Some("navigation".into()),
                     post_status: Some("publish".into()),
                     post_type: Some("wp_navigation".into()),

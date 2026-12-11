@@ -38,7 +38,7 @@ services:
   # Copies the WordPress files (wp-includes/, wp-admin/ assets, default themes) once; RustPress serves them.
   # The release in WORDPRESS_VERSION (dev/wp-bump.sh moves it), so the files match what RustPress follows.
   wp-files:
-    image: wordpress:7.1.5-fpm-alpine
+    image: wordpress:7.2-fpm-alpine
     restart: "no"
     entrypoint: ["sh", "-c", "test -e /var/www/html/wp-includes || cp -a /usr/src/wordpress/. /var/www/html/; chown -R 33:33 /var/www/html/wp-content"]
     volumes:

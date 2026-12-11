@@ -1,4 +1,4 @@
-<div class="notice notice-error community-events-errors inline hide-if-js"><p class="hide-if-js">@@This widget requires JavaScript.@@</p><p class="community-events-error-occurred" aria-hidden="true">@@An error occurred. Please try again.@@</p><p class="community-events-could-not-locate" aria-hidden="true"></p></div>	<div id="community-events" class="community-events" aria-hidden="true">
+<div class="notice notice-error community-events-errors inline hide-if-js"><p class="hide-if-js">@@The WordPress Events and News feeds require JavaScript.@@</p><p aria-hidden="true" class="community-events-error-occurred">@@An error occurred. Please try again.@@</p><p aria-hidden="true" class="community-events-could-not-locate"></p></div>	<div id="community-events" class="community-events" aria-hidden="true">
 		<div class="activity-block">
 			<p>
 				<span id="community-events-location-message"></span>
@@ -27,7 +27,7 @@
 
 	
 	<div class="wordpress-news hide-if-no-js">
-		<p class="widget-loading hide-if-no-js">@@Loading&hellip;@@</p><div class="notice notice-error inline hide-if-js"><p>@@This widget requires JavaScript.@@</p></div>	</div>
+		<p class="widget-loading hide-if-no-js">@@Loading&hellip;@@</p>	</div>
 
 	<p class="community-events-footer">
 		<a href="https://make.wordpress.org/community/meetups-landing-page" target="_blank">@@Meetups@@ <span class="screen-reader-text"> @@(opens in a new tab)@@</span><span aria-hidden="true" class="dashicons dashicons-external"></span></a>

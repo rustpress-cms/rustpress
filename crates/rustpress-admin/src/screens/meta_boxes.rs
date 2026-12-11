@@ -609,7 +609,7 @@ pub async fn post_locked_dialog(
 pub fn edit_footer_notices(ctx: &Ctx<'_>, screen_id: &str, comment_tables: usize) -> String {
     let tr = |s: &str| ctx.tr(s);
     let mut out = format!(
-        "<div id=\"local-storage-notice\" class=\"notice is-dismissible hidden\"><p class=\"local-restore\">{}<button type=\"button\" class=\"button restore-backup\">{}</button></p><p class=\"help\">{}</p></div>",
+        "<div class=\"notice is-dismissible hidden\" id=\"local-storage-notice\"><p class=\"local-restore\">{}<button type=\"button\" class=\"button restore-backup\">{}</button></p><p class=\"help\">{}</p></div>",
         tr("The backup of this post in your browser is different from the version below."),
         tr("Restore the backup"),
         tr(
@@ -617,7 +617,7 @@ pub fn edit_footer_notices(ctx: &Ctx<'_>, screen_id: &str, comment_tables: usize
         )
     );
     for _ in 0..comment_tables {
-        out.push_str(&format!("<script>list_args = {{\"class\":\"WP_Post_Comments_List_Table\",\"screen\":{{\"id\":\"{screen_id}\",\"base\":\"post\"}}}};</script>\n"));
+        out.push_str(&format!("<script>\nvar list_args = {{\"class\":\"WP_Post_Comments_List_Table\",\"screen\":{{\"id\":\"{screen_id}\",\"base\":\"post\"}}}};\n</script>\n"));
     }
     out
 }

@@ -17,6 +17,8 @@ enum Func {
     None,
     UrlOrValue,
     IndividualProperty,
+    /// `get_background_clip_css_declarations()` (7.2).
+    BackgroundClip,
 }
 
 struct Def {
@@ -114,6 +116,15 @@ static DEFINITIONS: &[Def] = &[
         &[("gradient", "--wp--preset--gradient--$slug")],
         &[("has-background", Fixed)],
     ),
+    Def {
+        group: "background",
+        path: &["background", "backgroundClip"],
+        property: "",
+        individual: None,
+        css_vars: &[],
+        classnames: &[],
+        func: Func::BackgroundClip,
+    },
     def(
         "color",
         &["color", "text"],
@@ -321,6 +332,14 @@ static DEFINITIONS: &[Def] = &[
         None,
         &[],
         &[],
+    ),
+    def(
+        "typography",
+        &["typography", "textShadow"],
+        "text-shadow",
+        None,
+        &[("text-shadow", "--wp--preset--text-shadow--$slug")],
+        &[("has-$slug-text-shadow", Preset("text-shadow"))],
     ),
     def(
         "typography",
@@ -625,7 +644,11 @@ fn get_css_declarations(value: &Value, def: &Def, skip_css_vars: bool) -> Vec<(S
         Func::UrlOrValue => {
             let mut out = Vec::new();
             let v = match value {
-                Value::Object(o) if o.get("url").is_some_and(|u| !is_empty(u)) => {
+                Value::Object(o)
+                    if o.get("url")
+                        .and_then(Value::as_str)
+                        .is_some_and(|u| !u.is_empty() && u != "0") =>
+                {
                     Some(format!("url('{}')", o["url"].as_str().unwrap_or("")))
                 }
                 Value::String(s) => Some(s.clone()),
@@ -638,6 +661,28 @@ fn get_css_declarations(value: &Value, def: &Def, skip_css_vars: bool) -> Vec<(S
         }
         Func::IndividualProperty => {
             return individual_property_declarations(value, def, skip_css_vars);
+        }
+        Func::BackgroundClip => {
+            let Some(clip) = value
+                .as_str()
+                .filter(|c| matches!(*c, "border-box" | "padding-box" | "content-box" | "text"))
+            else {
+                return Vec::new();
+            };
+            let mut out = vec![("background-clip".to_owned(), clip.to_owned())];
+            if clip == "text" {
+                out.push(("-webkit-background-clip".to_owned(), "text".to_owned()));
+                out.push((
+                    "-webkit-text-fill-color".to_owned(),
+                    "transparent".to_owned(),
+                ));
+            } else {
+                out.push((
+                    "-webkit-text-fill-color".to_owned(),
+                    "currentColor".to_owned(),
+                ));
+            }
+            return out;
         }
         Func::None => {}
     }

@@ -31,6 +31,10 @@ foreach ( array( 'author', 'contributor', 'subscriber' ) as $role ) {
 	$ids['users'][ $role ] = $id;
 }
 $editor = get_user_by( 'login', 'rpeditor' );
+// A private and a pending post of the seed (their IDs differ between installations).
+$private = (int) get_posts( array( 'post_status' => 'private', 'numberposts' => 1, 'fields' => 'ids' ) )[0];
+$pending = (int) get_posts( array( 'post_status' => 'pending', 'numberposts' => 1, 'fields' => 'ids' ) )[0];
+$ids['private'] = $private;
 $add = function ( $post, $approved, $extra = array() ) use ( &$ids ) {
 	$id = wp_insert_comment( array_merge( array( 'comment_post_ID' => $post, 'comment_author' => 'cmp ' . $approved, 'comment_author_email' => 'cmp@example.com', 'comment_author_url' => 'https://example.org/cmp', 'comment_author_IP' => '192.0.2.7', 'comment_agent' => 'cmp-agent/1.0', 'comment_content' => 'cmp comment ' . $approved . ' <b>bold</b>', 'comment_approved' => $approved, 'comment_date' => '2026-10-20 10:00:00', 'comment_date_gmt' => '2026-10-20 10:00:00' ), $extra ) );
 	$ids['comments'][] = $id;
@@ -39,9 +43,9 @@ $add = function ( $post, $approved, $extra = array() ) use ( &$ids ) {
 $add( 1, '0' );
 $add( 1, 'spam' );
 $add( 1, 'trash' );
-$add( 269, '1' );
+$add( $private, '1' );
 $add( 18, '1' );
-$add( 268, '0' );
+$add( $pending, '0' );
 $own = $add( 1, '1', array( 'user_id' => $editor->ID, 'comment_author' => $editor->display_name ) );
 $add( 1, '0', array( 'user_id' => $editor->ID, 'comment_author' => $editor->display_name, 'comment_parent' => $own ) );
 $add( 1, '0', array( 'user_id' => $ids['users']['contributor'], 'comment_author' => 'RP contributor' ) );
@@ -49,6 +53,10 @@ $note = $add( 1, '1', array( 'comment_type' => 'note', 'user_id' => 1, 'comment_
 update_comment_meta( $note, '_wp_note_status', 'resolved' );
 $add( 1, '0', array( 'comment_type' => 'note', 'user_id' => $editor->ID, 'comment_parent' => $note ) );
 $add( 18, '1', array( 'comment_type' => 'note', 'user_id' => $ids['users']['author'] ) );
+// WordPress 7.2: reactions to the first note.
+$add( 1, '1', array( 'comment_type' => 'reaction', 'user_id' => 1, 'comment_author' => 'admin', 'comment_parent' => $note, 'comment_content' => '2764' ) );
+$add( 1, '1', array( 'comment_type' => 'reaction', 'user_id' => $editor->ID, 'comment_parent' => $note, 'comment_content' => '2764' ) );
+$add( 1, '1', array( 'comment_type' => 'reaction', 'user_id' => $editor->ID, 'comment_parent' => $note, 'comment_content' => '1f44d' ) );
 echo json_encode( $ids );
 '''
 
@@ -66,6 +74,9 @@ def php(code):
     path = os.path.join(os.environ.get('TEMP', '/tmp'), 'rp-rest-comments.php')
     with open(path, 'w', encoding='utf-8') as f:
         f.write(code)
+    if os.name != 'nt':
+        out = subprocess.run([os.path.join(HERE, 'php.sh'), path], capture_output=True, text=True, timeout=120)
+        return out.stdout.strip()
     wsl_path = subprocess.run(['wsl', '-d', 'Debian', 'wslpath', '-a', path.replace('\\', '/')], capture_output=True, text=True).stdout.strip()
     repo = subprocess.run(['wsl', '-d', 'Debian', 'wslpath', '-a', os.path.dirname(HERE).replace('\\', '/')], capture_output=True, text=True).stdout.strip()
     out = subprocess.run(['wsl', '-d', 'Debian', '--', 'bash', '-c', f"cd '{repo}' && dev/php.sh '{wsl_path}'"], capture_output=True, text=True, timeout=120)
@@ -74,19 +85,24 @@ def php(code):
 
 def requests(ids):
     c = ids['comments']
-    hold, spam, trash, private, draft, pending, own, own_reply, contrib, note, note_reply, draft_note = c
+    hold, spam, trash, private, draft, pending, own, own_reply, contrib, note, note_reply, draft_note, react1, react2, react3 = c
     paths = [
         '/wp/v2/comments', '/wp/v2/comments?context=edit', '/wp/v2/comments?context=embed', '/wp/v2/comments?per_page=5&page=2',
         '/wp/v2/comments?status=hold', '/wp/v2/comments?status=hold&context=edit', '/wp/v2/comments?status=all&context=edit', '/wp/v2/comments?status=spam&context=edit',
         '/wp/v2/comments?status=trash&context=edit', '/wp/v2/comments?status=any&context=edit', '/wp/v2/comments?status=all', '/wp/v2/comments?type=all',
         '/wp/v2/comments?type=pings', '/wp/v2/comments?type=note', '/wp/v2/comments?type=note&post=1&status=all&context=edit', '/wp/v2/comments?type=note&post=1&status=all',
         '/wp/v2/comments?type=note&post=18&status=all&context=edit', '/wp/v2/comments?type=note&post=2', '/wp/v2/comments?post=1', '/wp/v2/comments?post=1&context=edit',
-        '/wp/v2/comments?post=269', '/wp/v2/comments?post=18', '/wp/v2/comments?post=0', '/wp/v2/comments?post=1,5', '/wp/v2/comments?author=0',
+        f'/wp/v2/comments?post={ids["private"]}', '/wp/v2/comments?post=18', '/wp/v2/comments?post=0', '/wp/v2/comments?post=1,5', '/wp/v2/comments?author=0',
         '/wp/v2/comments?author_email=cmp@example.com', '/wp/v2/comments?author_exclude=1', '/wp/v2/comments?search=cmp&status=all&context=edit',
         f'/wp/v2/comments?parent={own}&status=all', f'/wp/v2/comments?parent={note}&type=note&status=all', '/wp/v2/comments?orderby=id&order=asc&status=all',
         '/wp/v2/comments?_embed=1&post=1', '/wp/v2/comments?_fields=id,status,author_email',
+        # WordPress 7.2: status lists, reactions and their summary.
+        '/wp/v2/comments?status=hold,spam&context=edit', '/wp/v2/comments?status[]=approve&status[]=approve', '/wp/v2/comments?status=approve,hold',
+        '/wp/v2/comments?status=', '/wp/v2/comments?status=0&context=edit', '/wp/v2/comments?parent=-1', '/wp/v2/comments?type=reaction',
+        '/wp/v2/comments?type=reaction&post=1&status=all', '/wp/v2/comments?type=reaction&post=1&context=edit', f'/wp/v2/comments?parent={note}&type=reaction',
+        '/wp/v2/comments?type=note&post=1&status=all&_fields=id,reaction_summary', '/wp/v2/comments?type=note&post=1&context=edit',
     ]
-    for cid in [1, hold, spam, trash, private, draft, pending, own, own_reply, contrib, note, note_reply, draft_note, 999999, 0]:
+    for cid in [1, hold, spam, trash, private, draft, pending, own, own_reply, contrib, note, note_reply, draft_note, react1, react2, react3, 999999, 0]:
         paths.append(f'/wp/v2/comments/{cid}')
         paths.append(f'/wp/v2/comments/{cid}?context=edit')
     return paths

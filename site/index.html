@@ -109,21 +109,21 @@
 <section id="compatibility" class="alt">
   <div class="wrap">
     <h2>Checked against a real WordPress</h2>
-    <p class="intro"><code>rustpress-compat</code> crawls a reference WordPress 7.1.5 and RustPress side by side and compares status codes, headers and bodies of every URL. A difference is either fixed or documented with its reason.</p>
+    <p class="intro"><code>rustpress-compat</code> crawls a reference WordPress 7.2 and RustPress side by side and compares status codes, headers and bodies of every URL. A difference is either fixed or documented with its reason.</p>
     <div class="stats">
       <div class="stat"><b>3,666</b><span>URLs compared in the four default block themes</span></div>
       <div class="stat"><b>0</b><span>unexpected differences</span></div>
-      <div class="stat"><b>7.1.5</b><span>the WordPress release RustPress follows</span></div>
+      <div class="stat"><b>7.2</b><span>the WordPress release RustPress follows</span></div>
       <div class="stat"><b>322</b><span>URLs of a real production site, none unexpected</span></div>
     </div>
     <div class="table-scroll">
       <table>
         <thead><tr><th>Theme</th><th>URLs compared</th><th>identical</th><th>documented differences</th><th>unexpected</th></tr></thead>
         <tbody>
-          <tr><td>Twenty Twenty-Five</td><td>794</td><td>766</td><td>28</td><td class="zero">0</td></tr>
-          <tr><td>Twenty Twenty-Four</td><td>784</td><td>765</td><td>19</td><td class="zero">0</td></tr>
-          <tr><td>Twenty Twenty-Three</td><td>788</td><td>765</td><td>23</td><td class="zero">0</td></tr>
-          <tr><td>Twenty Twenty-Two</td><td>788</td><td>765</td><td>23</td><td class="zero">0</td></tr>
+          <tr><td>Twenty Twenty-Five</td><td>798</td><td>770</td><td>28</td><td class="zero">0</td></tr>
+          <tr><td>Twenty Twenty-Four</td><td>788</td><td>769</td><td>19</td><td class="zero">0</td></tr>
+          <tr><td>Twenty Twenty-Three</td><td>793</td><td>769</td><td>24</td><td class="zero">0</td></tr>
+          <tr><td>Twenty Twenty-Two (7.1.5)</td><td>788</td><td>765</td><td>23</td><td class="zero">0</td></tr>
         </tbody>
       </table>
     </div>
@@ -231,7 +231,7 @@
     <h2>Will it run my site?</h2>
     <p class="intro">Ask RustPress before it takes over: <code>rustpress check</code> reads the WordPress files, the active theme and plugins with the site's configuration, says which of them run, scans the content for shortcodes, blocks and embeds that would not show, and changes nothing.</p>
 <pre><code>$ rustpress check
-[ok  ] WordPress files 7.1.5: the release RustPress follows
+[ok  ] WordPress files 7.2: the release RustPress follows
 [ok  ] Theme twentytwentyfive: block theme, runs as it is
 [ok  ] Plugin wordpress-seo/wp-seo.php 28.8: native module
 [no  ] Plugin elementor/elementor.php 3.30.0: PHP plugin without a native module; RustPress ignores it
@@ -300,7 +300,7 @@ cargo run --release -p rustpress-server</code></pre>
 <section id="status">
   <div class="wrap">
     <div class="status">
-      <p><strong>RustPress is experimental.</strong> It is tested against WordPress 7.1.5 and runs a real site in production, but expect rough edges. Keep a backup of your database and the WordPress files before pointing it at a live site.</p>
+      <p><strong>RustPress is experimental.</strong> It is tested against WordPress 7.2 and runs a real site in production, but expect rough edges. Keep a backup of your database and the WordPress files before pointing it at a live site.</p>
       <p>Classic PHP themes other than Twenty Seventeen, Twenty Twenty and Twenty Twenty-One and PHP plugins without a native module do not run.</p>
     </div>
   </div>

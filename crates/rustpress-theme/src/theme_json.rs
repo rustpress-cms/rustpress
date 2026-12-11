@@ -125,6 +125,7 @@ const PRESET_PATHS: &[&[&str]] = &[
     &["color", "duotone"],
     &["typography", "fontSizes"],
     &["typography", "fontFamilies"],
+    &["typography", "textShadowPresets"],
     &["spacing", "spacingSizes"],
     &["shadow", "presets"],
     &["dimensions", "aspectRatios"],
@@ -216,7 +217,12 @@ pub fn resolve_custom_vars(value: &mut Value) {
     match value {
         Value::String(s) => {
             if let Some(rest) = s.strip_prefix("var:") {
-                *s = format!("var(--wp--{})", rest.replace('|', "--"));
+                // `convert_custom_properties()`: 7.2 kebab-cases the slug of a preset reference.
+                let mut parts: Vec<String> = rest.split('|').map(str::to_owned).collect();
+                if parts.len() == 3 && parts[0] == "preset" {
+                    parts[2] = rustpress_blocks::style_engine::to_kebab_case(&parts[2]);
+                }
+                *s = format!("var(--wp--{})", parts.join("--"));
             }
         }
         Value::Array(items) => items.iter_mut().for_each(resolve_custom_vars),

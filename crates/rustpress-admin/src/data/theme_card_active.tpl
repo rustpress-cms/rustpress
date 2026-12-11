@@ -1,8 +1,5 @@
 <div class="theme active">
-			<div class="theme-screenshot">
-			<img src="{{site}}/wp-content/themes/{{id}}/screenshot.png?ver={{version}}" alt="" />
-		</div>
-	
+{{screenshot}}	
 		{{update_notice}}<button type="button" class="more-details" id="{{id}}-action"
 		aria-label="⟦a¦theme¦View Theme Details for ⟪%s¦{{name}}⟫⟧"
 	>⟦r¦¦Theme Details⟧</button>

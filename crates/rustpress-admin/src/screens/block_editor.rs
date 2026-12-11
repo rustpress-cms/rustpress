@@ -111,22 +111,17 @@ pub async fn uses_block_editor(ctx: &Ctx<'_>, post: &Post) -> bool {
         })
 }
 
-/// The answer of one REST request, in the shape of the preloading middleware.
-async fn preload_one(ctx: &Ctx<'_>, method: &str, path: &str, earlier: &[String]) -> Option<Value> {
+/// The signed-in user of the page as the REST API sees them.
+fn rest_access<'a>(ctx: &Ctx<'a>) -> Option<Access<'a>> {
     let env = ctx.env;
     let writer = env.writer?;
-    let (route, query) = path.split_once('?').map_or((path, ""), |(r, q)| (r, q));
-    let rest = rustpress_rest::Rest::new(ctx.site(), env.theme, env.registry)
-        .with_host(ctx.request.host.as_deref().unwrap_or_default())
-        .in_admin()
-        .after_routes(earlier.to_vec());
     let (auth, user_id, token, now) = (env.auth.clone(), ctx.user.id, ctx.token.clone(), env.now);
     let nonce: std::sync::Arc<dyn Fn(&str) -> String + Send + Sync> =
         std::sync::Arc::new(move |action: &str| {
             auth.create_nonce(action, user_id, &token, now)
                 .unwrap_or_default()
         });
-    let access = Access {
+    Some(Access {
         user: ctx.user.clone(),
         app_password: None,
         writer: Some(writer),
@@ -136,21 +131,106 @@ async fn preload_one(ctx: &Ctx<'_>, method: &str, path: &str, earlier: &[String]
         roles: Some(env.roles),
         salts: Some(env.auth.salts()),
         comment_notify: None,
+    })
+}
+
+/// An internal REST request of the page.
+fn rest_request(ctx: &Ctx<'_>, method: &str) -> Request {
+    Request {
+        method: method.to_owned(),
+        body: Body::None,
+        basic: None,
+        remote_addr: ctx.request.remote_addr.clone(),
+        user_agent: ctx.request.user_agent.clone(),
+        content_type: None,
+        referer: None,
+    }
+}
+
+/// `_wp_add_entity_action_modules_to_editor_script()` and `_wp_add_entity_field_modules_to_editor_script()`: the
+/// script modules of the entity actions and fields, which the editor imports dynamically.
+pub(super) async fn entity_modules(ctx: &Ctx<'_>) -> Vec<String> {
+    let Some(access) = rest_access(ctx) else {
+        return Vec::new();
     };
+    let env = ctx.env;
+    let rest = rustpress_rest::Rest::new(ctx.site(), env.theme, env.registry)
+        .with_host(ctx.request.host.as_deref().unwrap_or_default())
+        .in_admin();
+    match rest
+        .entity_script_modules(access, rest_request(ctx, "GET"))
+        .await
+    {
+        Ok((actions, fields)) => {
+            let mut all = actions;
+            for module in fields {
+                if !all.contains(&module) {
+                    all.push(module);
+                }
+            }
+            all
+        }
+        Err(e) => {
+            eprintln!("entity script modules: {e}");
+            Vec::new()
+        }
+    }
+}
+
+/// `_wp_preload_entity_actions()` and `_wp_preload_entity_fields()`: the actions, then the fields, of the post types
+/// of the editor.
+pub(super) fn entity_preload_paths(ctx: &Ctx<'_>, post_types: &[&str]) -> Vec<(String, String)> {
+    let mut unique: Vec<&str> = Vec::new();
+    for post_type in post_types {
+        let exists = matches!(
+            *post_type,
+            "post"
+                | "page"
+                | "attachment"
+                | "revision"
+                | "nav_menu_item"
+                | "custom_css"
+                | "customize_changeset"
+                | "oembed_cache"
+                | "user_request"
+                | "wp_block"
+                | "wp_template"
+                | "wp_template_part"
+                | "wp_global_styles"
+                | "wp_navigation"
+                | "wp_font_family"
+                | "wp_font_face"
+        ) || ctx.site().types.post_type(post_type).is_some();
+        if exists && !unique.contains(post_type) {
+            unique.push(post_type);
+        }
+    }
+    let mut paths = Vec::new();
+    for route in ["entity-actions", "entity-fields"] {
+        for post_type in &unique {
+            paths.push((
+                "GET".to_owned(),
+                format!("/wp/v2/{route}?kind=postType&name={post_type}"),
+            ));
+        }
+    }
+    paths
+}
+
+/// The answer of one REST request, in the shape of the preloading middleware.
+async fn preload_one(ctx: &Ctx<'_>, method: &str, path: &str, earlier: &[String]) -> Option<Value> {
+    let env = ctx.env;
+    let (route, query) = path.split_once('?').map_or((path, ""), |(r, q)| (r, q));
+    let rest = rustpress_rest::Rest::new(ctx.site(), env.theme, env.registry)
+        .with_host(ctx.request.host.as_deref().unwrap_or_default())
+        .in_admin()
+        .after_routes(earlier.to_vec());
     let reply = rest
         .handle_as(
             route,
             query,
-            Some(access),
-            Request {
-                method: method.to_owned(),
-                body: Body::None,
-                basic: None,
-                remote_addr: ctx.request.remote_addr.clone(),
-                user_agent: ctx.request.user_agent.clone(),
-                content_type: None,
-                referer: None,
-            },
+            Some(rest_access(ctx)?),
+            rest_request(ctx, method),
         )
         .await
         .ok()?;
@@ -262,7 +342,7 @@ async fn preload(
         ));
     }
     paths.push(("GET".into(), "/wp/v2/block-patterns/categories".into()));
-    paths.push(("GET".into(), "/?_fields=description,gmt_offset,home,image_max_bit_depth,image_sizes,image_size_threshold,image_strip_meta,name,site_icon,site_icon_url,site_logo,timezone_string,url,page_for_posts,page_on_front,show_on_front".into()));
+    paths.push(("GET".into(), "/?_fields=description,generate_animated_image_subsizes,gmt_offset,home,image_max_bit_depth,image_sizes,image_size_threshold,image_strip_meta,name,site_icon,site_icon_url,site_logo,timezone_string,url,page_for_posts,page_on_front,show_on_front".into()));
     let mut lookup = if post.post_type == "page" {
         "page".to_owned()
     } else {
@@ -282,15 +362,15 @@ async fn preload(
     ));
     paths.push(("GET".into(), "/wp/v2/taxonomies?context=edit".into()));
     paths.push(("OPTIONS".into(), format!("/wp/v2/{base}")));
-    if site.post_type_supports(&post.post_type, "author") && post.post_author > 0 {
-        paths.push((
-            "GET".into(),
-            format!(
-                "/wp/v2/users/{}?context=view&_fields=id,name",
-                post.post_author
-            ),
-        ));
-    }
+    // 7.2: the form config of the post summary; the author is no longer preloaded.
+    paths.push((
+        "GET".into(),
+        format!(
+            "/wp/v2/view-config?kind=postType&name={}&_fields=form",
+            post.post_type
+        ),
+    ));
+    paths.extend(entity_preload_paths(ctx, &[post.post_type.as_str()]));
     preload_paths(ctx, paths).await
 }
 
@@ -798,7 +878,17 @@ pub(super) async fn editor_settings(
     settings.insert("alignWide".into(), json!(false));
     settings.insert("allowedBlockTypes".into(), json!(true));
     settings.insert("allowedMimeTypes".into(), Value::Object(mimes));
-    settings.insert("defaultEditorStyles".into(), get("defaultEditorStyles"));
+    // 7.2: attach media on save only while attachment pages are off.
+    let attachment_pages = site
+        .options
+        .get("wp_attachment_pages_enabled")
+        .is_some_and(|v| !v.is_empty() && v != "0");
+    settings.insert("autoAttachMediaEnabled".into(), json!(!attachment_pages));
+    // 7.2: a fixed stylesheet instead of `default-editor-styles.css`.
+    settings.insert(
+        "defaultEditorStyles".into(),
+        json!([{"css": "body{font-family:-apple-system,system-ui,\"Segoe UI\",Roboto,Oxygen-Sans,Ubuntu,Cantarell,\"Helvetica Neue\",sans-serif;font-size:18px;line-height:1.5;--wp--style--block-gap:2em}p{line-height:1.8}"}]),
+    );
     settings.insert("blockCategories".into(), block_categories(ctx));
     settings.insert("isRTL".into(), json!(site.is_rtl()));
     let default_size = site.options.string("image_default_size", "");
@@ -1171,7 +1261,8 @@ pub(super) fn editor_head_styles(ctx: &Ctx<'_>, assets: &mut Assets) {
     let env = ctx.env;
     for _ in 0..2 {
         for code in env.theme.registered_block_style_inline_styles() {
-            assets.inline_styles.push(("wp-edit-blocks".into(), code));
+            // `enqueue_block_styles_assets()`: the default handle `wp-block-library`.
+            assets.inline_styles.push(("wp-block-library".into(), code));
         }
     }
     let global = rustpress_theme::global_styles::GlobalStyles::new(&env.theme.json, env.registry)
@@ -1405,8 +1496,9 @@ pub async fn render_editor(ctx: &Ctx<'_>, post: &Post, info: &TypeInfo) -> Admin
     let mut assets = Assets {
         scripts: ["heartbeat", "wp-edit-post", "media-editor", "media-audiovideo", "mce-view", "image-edit", "imgareaselect", "quicktags", "wplink", "jquery-ui-autocomplete", "thickbox", "media-upload", "wp-block-styles", "wp-block-directory", "wp-format-library"].iter().map(|s| (*s).to_owned()).collect(),
         editor_modules: true,
+        entity_modules: entity_modules(ctx).await,
         no_emoji: true,
-        styles: ["media-views", "editor-buttons", "wp-edit-post", "wp-block-directory", "wp-format-library", "wp-edit-blocks", "wp-commands"].iter().map(|s| (*s).to_owned()).collect(),
+        styles: ["media-views", "imgareaselect", "editor-buttons", "wp-edit-post", "wp-block-directory", "wp-format-library", "wp-edit-blocks", "wp-commands"].iter().map(|s| (*s).to_owned()).collect(),
         head_early: "\t<script>\n\t\tif ( typeof performance !== 'undefined' && performance.navigation && performance.navigation.type === 2 ) {\n\t\t\tdocument.location.reload( true );\n\t\t}\n\t</script>\n\t".into(),
         ..Default::default()
     };
@@ -1544,20 +1636,19 @@ pub async fn render_editor(ctx: &Ctx<'_>, post: &Post, info: &TypeInfo) -> Admin
         .join("wp-content/plugins/classic-editor/classic-editor.php")
         .is_file();
     let classic_link = if installed {
-        format!(
+        esc_url(&format!(
             "plugins.php?action=activate&amp;plugin=classic-editor%2Fclassic-editor.php&amp;_wpnonce={}",
             ctx.create_nonce("activate-plugin_classic-editor/classic-editor.php")
-        )
+        ))
     } else {
         esc_url(&ctx.admin_url(&format!(
             "update.php?action=install-plugin&plugin=classic-editor&_wpnonce={}",
             ctx.create_nonce("install-plugin_classic-editor")
         )))
-        .replace("&#038;", "&amp;")
     };
     let content = format!(
         "
-<div class=\"block-editor\">\n\t<h1 class=\"screen-reader-text hide-if-no-js\">{heading}</h1>\n\t<div id=\"editor\" class=\"block-editor__container hide-if-no-js\"></div>\n\t<div id=\"metaboxes\" class=\"hidden\">\n\t\t\t<form class=\"metabox-base-form\">\n\t{nonce_field}\t<input type=\"hidden\" id=\"user-id\" name=\"user_ID\" value=\"{user}\" />\n\t<input type=\"hidden\" id=\"hiddenaction\" name=\"action\" value=\"editpost\" />\n\t<input type=\"hidden\" id=\"originalaction\" name=\"originalaction\" value=\"editpost\" />\n\t<input type=\"hidden\" id=\"post_type\" name=\"post_type\" value=\"{pt}\" />\n\t<input type=\"hidden\" id=\"original_post_status\" name=\"original_post_status\" value=\"{status}\" />\n\t<input type=\"hidden\" id=\"referredby\" name=\"referredby\" value=\"\" />\n\n\t{original_referer}{auto_draft}<input type='hidden' id='post_ID' name='post_ID' value='{id}' /><input type=\"hidden\" id=\"meta-box-order-nonce\" name=\"meta-box-order-nonce\" value=\"{order_nonce}\" /><input type=\"hidden\" id=\"closedpostboxesnonce\" name=\"closedpostboxesnonce\" value=\"{closed_nonce}\" /><input type=\"hidden\" id=\"samplepermalinknonce\" name=\"samplepermalinknonce\" value=\"{sample_nonce}\" />{hidden_fields}\t</form>\n\t<form id=\"toggle-custom-fields-form\" method=\"post\" action=\"{post_php}\">\n\t\t<input type=\"hidden\" id=\"toggle-custom-fields-nonce\" name=\"toggle-custom-fields-nonce\" value=\"{toggle_nonce}\" /><input type=\"hidden\" name=\"_wp_http_referer\" value=\"{referer}\" />\t\t<input type=\"hidden\" name=\"action\" value=\"toggle-custom-fields\" />\n\t</form>\n\t\t\t<form class=\"metabox-location-side\" onsubmit=\"return false;\">\n\t\t\t<div id=\"poststuff\" class=\"sidebar-open\">\n\t\t\t\t<div id=\"postbox-container-2\" class=\"postbox-container\">\n\t\t\t\t\t{side}\t\t\t\t</div>\n\t\t\t</div>\n\t\t</form>\n\t\t\t<form class=\"metabox-location-normal\" onsubmit=\"return false;\">\n\t\t\t<div id=\"poststuff\" class=\"sidebar-open\">\n\t\t\t\t<div id=\"postbox-container-2\" class=\"postbox-container\">\n\t\t\t\t\t{normal}\t\t\t\t</div>\n\t\t\t</div>\n\t\t</form>\n\t\t\t<form class=\"metabox-location-advanced\" onsubmit=\"return false;\">\n\t\t\t<div id=\"poststuff\" class=\"sidebar-open\">\n\t\t\t\t<div id=\"postbox-container-2\" class=\"postbox-container\">\n\t\t\t\t\t{advanced}\t\t\t\t</div>\n\t\t\t</div>\n\t\t</form>\n\t\t\t</div>\n\n\t\t<div class=\"wrap hide-if-js block-editor-no-js\">\n\t\t<h1 class=\"wp-heading-inline\">{heading}</h1>\n\t\t<div class=\"notice notice-error\"><p>{no_js}</p></div>\t</div>\n</div>\n",
+<div class=\"block-editor\">\n\t<h1 class=\"screen-reader-text hide-if-no-js\">{heading}</h1>\n\t<div id=\"editor\" class=\"block-editor__container hide-if-no-js\"></div>\n\t<div id=\"metaboxes\" class=\"hidden\">\n\t\t\t<form class=\"metabox-base-form\">\n\t{nonce_field}\t<input type=\"hidden\" id=\"user-id\" name=\"user_ID\" value=\"{user}\" />\n\t<input type=\"hidden\" id=\"hiddenaction\" name=\"action\" value=\"editpost\" />\n\t<input type=\"hidden\" id=\"originalaction\" name=\"originalaction\" value=\"editpost\" />\n\t<input type=\"hidden\" id=\"post_type\" name=\"post_type\" value=\"{pt}\" />\n\t<input type=\"hidden\" id=\"original_post_status\" name=\"original_post_status\" value=\"{status}\" />\n\t<input type=\"hidden\" id=\"referredby\" name=\"referredby\" value=\"\" />\n\n\t{original_referer}{auto_draft}<input type='hidden' id='post_ID' name='post_ID' value='{id}' /><input type=\"hidden\" id=\"meta-box-order-nonce\" name=\"meta-box-order-nonce\" value=\"{order_nonce}\" /><input type=\"hidden\" id=\"closedpostboxesnonce\" name=\"closedpostboxesnonce\" value=\"{closed_nonce}\" /><input type=\"hidden\" id=\"samplepermalinknonce\" name=\"samplepermalinknonce\" value=\"{sample_nonce}\" />{hidden_fields}\t</form>\n\t<form id=\"toggle-custom-fields-form\" method=\"post\" action=\"{post_php}\">\n\t\t<input type=\"hidden\" id=\"toggle-custom-fields-nonce\" name=\"toggle-custom-fields-nonce\" value=\"{toggle_nonce}\" /><input type=\"hidden\" name=\"_wp_http_referer\" value=\"{referer}\" />\t\t<input type=\"hidden\" name=\"action\" value=\"toggle-custom-fields\" />\n\t</form>\n\t\t\t<form class=\"metabox-location-side\" onsubmit=\"return false;\">\n\t\t\t<div id=\"poststuff\" class=\"sidebar-open\">\n\t\t\t\t<div id=\"postbox-container-2\" class=\"postbox-container\">\n\t\t\t\t\t{side}\t\t\t\t</div>\n\t\t\t</div>\n\t\t</form>\n\t\t\t<form class=\"metabox-location-normal\" onsubmit=\"return false;\">\n\t\t\t<div id=\"poststuff\" class=\"sidebar-open\">\n\t\t\t\t<div id=\"postbox-container-2\" class=\"postbox-container\">\n\t\t\t\t\t{normal}\t\t\t\t</div>\n\t\t\t</div>\n\t\t</form>\n\t\t\t<form class=\"metabox-location-advanced\" onsubmit=\"return false;\">\n\t\t\t<div id=\"poststuff\" class=\"sidebar-open\">\n\t\t\t\t<div id=\"postbox-container-2\" class=\"postbox-container\">\n\t\t\t\t\t{advanced}\t\t\t\t</div>\n\t\t\t</div>\n\t\t</form>\n\t\t\t</div>\n\n\t\t<div class=\"wrap hide-if-js block-editor-no-js\">\n\t\t<h1 class=\"wp-heading-inline\">{heading}</h1>\n\t\t{no_js}\t</div>\n</div>\n",
         heading = esc_html(&heading),
         nonce_field = ctx.nonce_field(&format!("update-post_{}", post.id)),
         user = ctx.user.id,
@@ -1576,14 +1667,15 @@ pub async fn render_editor(ctx: &Ctx<'_>, post: &Post, info: &TypeInfo) -> Admin
         toggle_nonce = ctx.create_nonce("toggle-custom-fields"),
         post_php = esc_url(&ctx.admin_url("post.php")),
         referer = super::referer_field_value(&ctx.request.request_uri),
-        no_js = sprintf(
+        // `wp_admin_notice()`, with its `wp_kses_post()`.
+        no_js = super::notices::notice(&sprintf(
             &tr(if installed {
                 "The block editor requires JavaScript. Please enable JavaScript in your browser settings, or activate the <a href=\"%s\">Classic Editor plugin</a>."
             } else {
                 "The block editor requires JavaScript. Please enable JavaScript in your browser settings, or install the <a href=\"%s\">Classic Editor plugin</a>."
             }),
             &[&classic_link]
-        ),
+        ), "error", false, "", &[], true).trim_end_matches('\n'),
     );
     // `admin-header.php` names the post in the window title.
     let title = match rustpress_blocks::content::the_title_in_admin(site, post) {

@@ -66,6 +66,30 @@ def steps(user):
         ('bademail', 'POST', '/wp/v2/comments', {'post': 1, 'content': f'{tag} email', 'author_email': 'nope'}),
         ('note', 'POST', '/wp/v2/comments', {'post': 1, 'content': f'{tag} note', 'type': 'note'}),
         ('note-draft', 'POST', '/wp/v2/comments', {'post': 18, 'content': f'{tag} note draft', 'type': 'note', 'meta': {'_wp_note_status': 'resolved'}}),
+        # WordPress 7.2: reactions on an open note, note replies and moves.
+        ('noteopen', 'POST', '/wp/v2/comments', {'post': 1, 'content': f'{tag} open note', 'type': 'note', 'status': 'hold'}),
+        ('react', 'POST', '/wp/v2/comments', {'post': 1, 'parent': '{noteopen}', 'type': 'reaction', 'content': '2764'}),
+        ('react-dup', 'POST', '/wp/v2/comments', {'post': 1, 'parent': '{noteopen}', 'type': 'reaction', 'content': ' 2764 '}),
+        ('react2', 'POST', '/wp/v2/comments', {'post': 1, 'parent': '{noteopen}', 'type': 'reaction', 'content': {'raw': '<b>1f44d</b>'}, 'status': 'approve'}),
+        ('react-bad', 'POST', '/wp/v2/comments', {'post': 1, 'parent': '{noteopen}', 'type': 'reaction', 'content': 'x'}),
+        ('react-noparent', 'POST', '/wp/v2/comments', {'post': 1, 'type': 'reaction', 'content': '2764'}),
+        ('react-resolved', 'POST', '/wp/v2/comments', {'post': 1, 'parent': '{note}', 'type': 'reaction', 'content': '2764'}),
+        ('react-comment', 'POST', '/wp/v2/comments', {'post': 1, 'parent': '{create}', 'type': 'reaction', 'content': '2764'}),
+        ('react-otherpost', 'POST', '/wp/v2/comments', {'post': 18, 'parent': '{noteopen}', 'type': 'reaction', 'content': '2764'}),
+        ('react-status', 'POST', '/wp/v2/comments', {'post': 1, 'parent': '{noteopen}', 'type': 'reaction', 'content': '1f680', 'status': 'hold'}),
+        ('react-author', 'POST', '/wp/v2/comments', {'post': 1, 'parent': '{noteopen}', 'type': 'reaction', 'content': '1f680', 'author': 1}),
+        ('react-nopost', 'POST', '/wp/v2/comments', {'parent': '{noteopen}', 'type': 'reaction', 'content': '1f680'}),
+        ('react-update', 'PUT', '/wp/v2/comments/{react}', {'content': '1f44d'}),
+        ('reply-bad', 'POST', '/wp/v2/comments', {'post': 1, 'parent': '{create}', 'type': 'note', 'content': f'{tag} reply'}),
+        ('reply', 'POST', '/wp/v2/comments', {'post': 1, 'parent': '{noteopen}', 'type': 'note', 'content': f'{tag} reply'}),
+        ('note-move', 'PUT', '/wp/v2/comments/{noteopen}', {'post': 18}),
+        ('note-read', 'GET', '/wp/v2/comments/{noteopen}?context=edit', None),
+        ('react-delete', 'DELETE', '/wp/v2/comments/{react}?force=true', None),
+        ('noteopen-trash', 'DELETE', '/wp/v2/comments/{noteopen}', None),
+        ('noteopen-untrash', 'POST', '/wp/v2/comments/{noteopen}', {'status': 'untrash'}),
+        ('reply-read', 'GET', '/wp/v2/comments/{reply}?context=edit', None),
+        ('noteopen-read', 'GET', '/wp/v2/comments/{noteopen}?context=edit', None),
+        ('noteopen-force', 'DELETE', '/wp/v2/comments/{noteopen}?force=true', None),
         ('update', 'PUT', '/wp/v2/comments/{create}', {'content': f'{tag} changed <b>b</b>'}),
         ('update-status', 'PUT', '/wp/v2/comments/{create}', {'status': 'hold'}),
         ('update-type', 'PUT', '/wp/v2/comments/{create}', {'type': 'note'}),
@@ -89,6 +113,15 @@ def run(port, user):
                 results.append((name, 'skipped (nothing created)'))
                 continue
             path = path.replace('{' + key + '}', str(created[key]))
+        if body is not None:
+            raw = json.dumps(body)
+            missing = [k for k in re.findall(r'"\{([a-z0-9-]+)\}"', raw) if k not in created]
+            if missing:
+                results.append((name, 'skipped (nothing created)'))
+                continue
+            for key, cid in created.items():
+                raw = raw.replace('"{' + key + '}"', str(cid))
+            body = json.loads(raw)
         status, text = site.send(method, path, body)
         try:
             data = json.loads(text)
@@ -102,9 +135,11 @@ def run(port, user):
 
 def normalize_ids(text, created):
     for name, cid in created.items():
-        text = re.sub(rf'\b{cid}\b', f'<{name}>', text)
+        # Not the avatar size keys ("96": ...) or sizes (s=96), which can equal a small comment ID.
+        text = re.sub(rf'(?<!s=)\b{cid}\b(?!":)', f'<{name}>', text)
     text = re.sub(r'"(date|date_gmt)": ?"[0-9T:-]+"', r'"\1":"DATE"', text)
     text = re.sub(r'"author_ip": ?"[^"]*"', '"author_ip":"IP"', text)
+    text = re.sub(r'(_wp_trash_meta_time\t)\d+', r'\1TIME', text)
     return text
 
 
@@ -140,7 +175,7 @@ def main():
             sides = {}
             for port in (8080, 3001):
                 created, results = run(port, user)
-                sides[port] = (created, [tuple(normalize_ids(str(x), created) for x in r) for r in results], rows(created))
+                sides[port] = (created, [(r[0], r[1], normalize_ids(str(r[2]), created)) if len(r) == 3 else tuple(normalize_ids(str(x), created) for x in r) for r in results], rows(created))
                 clean(created)
             (_, ra, da), (_, rb, db) = sides[8080], sides[3001]
             for a, b in zip(ra, rb):

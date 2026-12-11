@@ -109,21 +109,21 @@
 <section id="compatibility" class="alt">
   <div class="wrap">
     <h2>Verglichen mit einem echten WordPress</h2>
-    <p class="intro"><code>rustpress-compat</code> durchläuft ein Referenz-WordPress 7.1.5 und RustPress nebeneinander und vergleicht Statuscodes, Header und Inhalte jeder URL. Jeder Unterschied wird entweder behoben oder mit seinem Grund dokumentiert.</p>
+    <p class="intro"><code>rustpress-compat</code> durchläuft ein Referenz-WordPress 7.2 und RustPress nebeneinander und vergleicht Statuscodes, Header und Inhalte jeder URL. Jeder Unterschied wird entweder behoben oder mit seinem Grund dokumentiert.</p>
     <div class="stats">
       <div class="stat"><b>3.666</b><span>verglichene URLs in den vier Standard-Block-Themes</span></div>
       <div class="stat"><b>0</b><span>unerwartete Unterschiede</span></div>
-      <div class="stat"><b>7.1.5</b><span>die WordPress-Version, der RustPress folgt</span></div>
+      <div class="stat"><b>7.2</b><span>die WordPress-Version, der RustPress folgt</span></div>
       <div class="stat"><b>322</b><span>URLs einer echten Produktivseite, keine unerwartet</span></div>
     </div>
     <div class="table-scroll">
       <table>
         <thead><tr><th>Theme</th><th>verglichene URLs</th><th>identisch</th><th>dokumentierte Unterschiede</th><th>unerwartet</th></tr></thead>
         <tbody>
-          <tr><td>Twenty Twenty-Five</td><td>794</td><td>766</td><td>28</td><td class="zero">0</td></tr>
-          <tr><td>Twenty Twenty-Four</td><td>784</td><td>765</td><td>19</td><td class="zero">0</td></tr>
-          <tr><td>Twenty Twenty-Three</td><td>788</td><td>765</td><td>23</td><td class="zero">0</td></tr>
-          <tr><td>Twenty Twenty-Two</td><td>788</td><td>765</td><td>23</td><td class="zero">0</td></tr>
+          <tr><td>Twenty Twenty-Five</td><td>798</td><td>770</td><td>28</td><td class="zero">0</td></tr>
+          <tr><td>Twenty Twenty-Four</td><td>788</td><td>769</td><td>19</td><td class="zero">0</td></tr>
+          <tr><td>Twenty Twenty-Three</td><td>793</td><td>769</td><td>24</td><td class="zero">0</td></tr>
+          <tr><td>Twenty Twenty-Two (7.1.5)</td><td>788</td><td>765</td><td>23</td><td class="zero">0</td></tr>
         </tbody>
       </table>
     </div>
@@ -231,7 +231,7 @@
     <h2>Läuft meine Seite?</h2>
     <p class="intro">Vorher fragen: <code>rustpress check</code> liest mit der Konfiguration der Seite die WordPress-Dateien, das aktive Theme und die aktiven Plugins, sagt, was davon läuft, durchsucht die Inhalte nach Shortcodes, Blöcken und Einbettungen, die nicht erscheinen würden, und ändert nichts.</p>
 <pre><code>$ rustpress check
-[ok  ] WordPress files 7.1.5: the release RustPress follows
+[ok  ] WordPress files 7.2: the release RustPress follows
 [ok  ] Theme twentytwentyfive: block theme, runs as it is
 [ok  ] Plugin wordpress-seo/wp-seo.php 28.8: native module
 [no  ] Plugin elementor/elementor.php 3.30.0: PHP plugin without a native module; RustPress ignores it
@@ -300,7 +300,7 @@ cargo run --release -p rustpress-server</code></pre>
 <section id="status">
   <div class="wrap">
     <div class="status">
-      <p><strong>RustPress ist experimentell.</strong> Es ist gegen WordPress 7.1.5 getestet und betreibt eine echte Seite im Produktivbetrieb, aber rechne mit Ecken und Kanten. Sichere Datenbank und WordPress-Dateien, bevor du es auf eine Live-Seite loslässt.</p>
+      <p><strong>RustPress ist experimentell.</strong> Es ist gegen WordPress 7.2 getestet und betreibt eine echte Seite im Produktivbetrieb, aber rechne mit Ecken und Kanten. Sichere Datenbank und WordPress-Dateien, bevor du es auf eine Live-Seite loslässt.</p>
       <p>Klassische PHP-Themes außer Twenty Seventeen, Twenty Twenty und Twenty Twenty-One sowie PHP-Plugins ohne natives Modul laufen nicht.</p>
     </div>
   </div>

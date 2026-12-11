@@ -1329,7 +1329,7 @@ impl Content<'_> {
     /// `wp_update_comment_count_now()`: the approved comments of a post.
     pub async fn update_comment_count(&self, post_id: u64) -> Result<()> {
         let sql = format!(
-            "UPDATE {posts} SET comment_count = (SELECT COUNT(*) FROM {comments} WHERE comment_post_ID = {post_id} AND comment_approved = '1') WHERE ID = {post_id}",
+            "UPDATE {posts} SET comment_count = (SELECT COUNT(*) FROM {comments} WHERE comment_post_ID = {post_id} AND comment_approved = '1' AND comment_type NOT IN ( 'note', 'reaction' )) WHERE ID = {post_id}",
             posts = self.writer.table("posts"),
             comments = self.writer.table("comments")
         );
