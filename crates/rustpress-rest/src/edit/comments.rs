@@ -436,7 +436,8 @@ impl Rest<'_> {
         let kind = args
             .str("type")
             .map_or_else(|| "comment".to_owned(), |t| sanitize_key(&t));
-        let is_note = kind == "note";
+        // Notes and reactions (7.2) are editorial: the post's editors write them.
+        let is_note = matches!(kind.as_str(), "note" | "reaction");
         let Some(user) = self.user().filter(|u| u.id != 0) else {
             // `rest_allow_anonymous_comments` is off.
             bail!(RestError::new(
@@ -456,6 +457,13 @@ impl Rest<'_> {
             bail!(self.forbidden(
                 "rest_comment_invalid_author",
                 "Sorry, you are not allowed to edit 'author' for comments."
+            ));
+        }
+        // A reaction is always first-person.
+        if kind == "reaction" && args.has("author") && args.u64("author") != Some(user.id) {
+            bail!(self.forbidden(
+                "rest_comment_invalid_author",
+                "Sorry, you are not allowed to add a reaction on behalf of another user."
             ));
         }
         if let Some(ip) = args.str("author_ip")
@@ -479,6 +487,13 @@ impl Rest<'_> {
         {
             bail!(error);
         }
+        if post_id == 0 {
+            bail!(RestError::new(
+                "rest_comment_invalid_post_id",
+                "Sorry, you are not allowed to create this comment without a post.",
+                403
+            ));
+        }
         if args.has("status") {
             let allowed = if is_note {
                 match self.site.db.post(post_id).await? {
@@ -494,13 +509,6 @@ impl Rest<'_> {
                     "Sorry, you are not allowed to edit 'status' for comments."
                 ));
             }
-        }
-        if post_id == 0 {
-            bail!(RestError::new(
-                "rest_comment_invalid_post_id",
-                "Sorry, you are not allowed to create this comment without a post.",
-                403
-            ));
         }
         if !is_note {
             let Some(post) = self.site.db.post(post_id).await? else {
@@ -555,17 +563,36 @@ impl Rest<'_> {
                 400
             ));
         }
-        if !matches!(kind.as_str(), "comment" | "note") {
+        if !matches!(kind.as_str(), "comment" | "note" | "reaction") {
             bail!(RestError::new(
                 "rest_invalid_comment_type",
                 "Cannot create a comment with that type.",
                 400
             ));
         }
-        let prepared = match self.prepare_comment_for_database(args, false).await? {
+        let parent_id = args.u64("parent").unwrap_or(0);
+        if kind == "note"
+            && parent_id != 0
+            && let Some(error) = self.check_note_parent(parent_id, post_id).await?
+        {
+            bail!(error);
+        }
+        let reaction_key = if kind == "reaction" {
+            match self.check_new_reaction(args, post_id, parent_id).await? {
+                Ok(key) => Some(key),
+                Err(e) => bail!(e),
+            }
+        } else {
+            None
+        };
+        let mut prepared = match self.prepare_comment_for_database(args, false).await? {
             Ok(p) => p,
             Err(e) => bail!(e),
         };
+        // The content of a reaction is the key it was validated as.
+        if let Some(key) = &reaction_key {
+            prepared.content = Some(key.clone());
+        }
         if !Self::content_allowed(
             Some(prepared.content.as_deref().unwrap_or_default()),
             is_note,
@@ -602,6 +629,14 @@ impl Rest<'_> {
             agent: prepared.agent.clone().unwrap_or_default(),
         };
         if missing_author {
+            let row = self.site.db.user(user.id).await?;
+            c.user_id = Some(user.id);
+            c.author = user.display_name.clone();
+            c.email = user.email.clone();
+            c.url = row.map(|u| u.user_url).unwrap_or_default();
+        }
+        // A reaction is the current user's, whatever the request said.
+        if reaction_key.is_some() {
             let row = self.site.db.user(user.id).await?;
             c.user_id = Some(user.id);
             c.author = user.display_name.clone();
@@ -706,7 +741,9 @@ impl Rest<'_> {
                 500
             ))
         };
-        if let Some(status) = args.str("status") {
+        if let Some(status) = args.str("status")
+            && reaction_key.is_none()
+        {
             self.handle_comment_status(&sanitize_key(&status), &comment)
                 .await?;
         }
@@ -734,6 +771,13 @@ impl Rest<'_> {
             Ok(c) => c,
             Err(e) => bail!(e),
         };
+        if comment.comment_type == "reaction" {
+            bail!(RestError::new(
+                "rest_comment_update_not_allowed",
+                "Reactions cannot be edited. Remove the reaction and add a new one instead.",
+                403
+            ));
+        }
         if !self.check_edit_comment(&comment).await? {
             bail!(self.forbidden(
                 "rest_cannot_edit",
@@ -771,6 +815,46 @@ impl Rest<'_> {
                 "Sorry, you are not allowed to change the comment type.",
                 404
             ));
+        }
+        if comment.comment_type == "note" {
+            let post_id = if args.has("post") {
+                args.u64("post").unwrap_or(0)
+            } else {
+                comment.comment_post_id
+            };
+            let parent_id = if args.has("parent") {
+                args.u64("parent").unwrap_or(0)
+            } else {
+                comment.comment_parent
+            };
+            let moving = post_id != comment.comment_post_id;
+            if parent_id != 0
+                && (moving || parent_id != comment.comment_parent)
+                && let Some(error) = self.check_note_parent(parent_id, post_id).await?
+            {
+                bail!(error);
+            }
+            // Replies and reactions stay on the note's post, so a move would separate them.
+            if moving {
+                let children = self
+                    .site
+                    .db
+                    .count_comments(&rustpress_db::CommentQuery {
+                        parent_in: vec![comment.comment_id],
+                        types: vec!["note".into(), "reaction".into()],
+                        statuses: vec!["any".into()],
+                        public_posts: false,
+                        ..Default::default()
+                    })
+                    .await?;
+                if children > 0 {
+                    bail!(RestError::new(
+                        "rest_comment_has_children",
+                        "A note with replies or reactions cannot be moved to another post.",
+                        400
+                    ));
+                }
+            }
         }
         let prepared = match self
             .prepare_comment_for_database(args, author == Some(comment.user_id))
@@ -922,6 +1006,30 @@ impl Rest<'_> {
                 "Sorry, you are not allowed to delete this comment."
             ));
         }
+        if comment.comment_type.eq_ignore_ascii_case("reaction") {
+            // A reaction speaks for its author, so only they can remove it.
+            if self.user().map_or(0, |u| u.id) != comment.user_id {
+                bail!(self.forbidden(
+                    "rest_cannot_delete",
+                    "Sorry, you can only remove your own reactions."
+                ));
+            }
+            // Reactions on a resolved thread are frozen, like adding new ones.
+            if self
+                .site
+                .db
+                .comment_any(comment.comment_parent)
+                .await?
+                .is_some()
+                && self.note_thread_resolved(comment.comment_parent).await
+            {
+                bail!(RestError::new(
+                    "rest_cannot_delete",
+                    "A reaction cannot be removed from a resolved note.",
+                    403
+                ));
+            }
+        }
         let content = match self.content() {
             Ok(c) => c,
             Err(e) => bail!(e),
@@ -966,5 +1074,107 @@ impl Rest<'_> {
         Ok(Ok(Resp::item(
             self.prepare_comment(&trashed, "edit").await?,
         )))
+    }
+}
+
+impl Rest<'_> {
+    /// `check_note_parent()`: a note reply goes under a note of the same post.
+    async fn check_note_parent(&self, parent_id: u64, post_id: u64) -> Result<Option<RestError>> {
+        let parent = self.site.db.comment_any(parent_id).await?;
+        let ok = parent.is_some_and(|p| {
+            p.comment_type == "note" && (post_id == 0 || post_id == p.comment_post_id)
+        });
+        Ok((!ok).then(|| {
+            RestError::new(
+                "rest_comment_invalid_parent",
+                "A note reply must be attached to a note on the same post.",
+                400,
+            )
+        }))
+    }
+
+    /// The checks of `create_item()` for a reaction (7.2): an open note of the same post as its parent, one of the
+    /// curated emoji keys, an approved status and no reaction with the same emoji by the user yet. Returns the key.
+    async fn check_new_reaction(
+        &self,
+        args: &Args,
+        post_id: u64,
+        parent_id: u64,
+    ) -> Result<std::result::Result<String, RestError>> {
+        let invalid_parent = |message: &str| {
+            Ok(Err(RestError::new(
+                "rest_comment_invalid_parent",
+                message,
+                400,
+            )))
+        };
+        if parent_id == 0 {
+            return invalid_parent("A reaction must have a parent note.");
+        }
+        let parent = match self.site.db.comment_any(parent_id).await? {
+            Some(parent) if parent.comment_type == "note" => parent,
+            _ => return invalid_parent("A reaction must be attached to a note."),
+        };
+        if post_id != 0 && parent.comment_post_id != post_id {
+            return invalid_parent("A reaction must be attached to a note on the same post.");
+        }
+        if matches!(parent.comment_approved.as_str(), "trash" | "spam") {
+            return invalid_parent("A reaction cannot be added to a trashed or spam note.");
+        }
+        if self.note_thread_resolved(parent.comment_id).await {
+            return invalid_parent("A reaction cannot be added to a resolved note.");
+        }
+        let raw = match args.get("content") {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Object(o)) => o
+                .get("raw")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            _ => String::new(),
+        };
+        let key = rustpress_core::formatting::wp_strip_all_tags(&raw)
+            .trim_matches([' ', '\t', '\n', '\r', '\0', '\x0b'])
+            .to_owned();
+        if !crate::comments::NOTE_REACTION_KEYS.contains(&key.as_str()) {
+            return Ok(Err(RestError::new(
+                "rest_comment_invalid_reaction",
+                "Invalid reaction emoji.",
+                400,
+            )));
+        }
+        if let Some(status) = args.str("status")
+            && !matches!(status.as_str(), "approve" | "approved" | "1")
+        {
+            return Ok(Err(RestError::new(
+                "rest_comment_invalid_status",
+                "A reaction cannot be created with that status.",
+                400,
+            )));
+        }
+        let me = self.user().map_or(0, |u| u.id);
+        let existing = self
+            .site
+            .db
+            .comments_query(&rustpress_db::CommentQuery {
+                post_in: vec![post_id],
+                parent_in: vec![parent_id],
+                types: vec!["reaction".into()],
+                statuses: vec!["approve".into()],
+                public_posts: false,
+                ..Default::default()
+            })
+            .await?;
+        if existing.iter().any(|c| {
+            c.user_id == me
+                && rustpress_core::formatting::wp_strip_all_tags(&c.comment_content) == key
+        }) {
+            return Ok(Err(RestError::new(
+                "rest_comment_duplicate_reaction",
+                "You have already reacted with this emoji.",
+                409,
+            )));
+        }
+        Ok(Ok(key))
     }
 }

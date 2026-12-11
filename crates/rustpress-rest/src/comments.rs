@@ -690,9 +690,9 @@ impl Rest<'_> {
             }
             let mine = rows
                 .iter()
-                .filter(|(_, c, user)| me != 0 && *user == me && strip(c) == key)
+                .rev()
+                .find(|(_, c, user)| me != 0 && *user == me && strip(c) == key)
                 .map(|(id, _, _)| *id)
-                .last()
                 .unwrap_or(0);
             let entry = summary
                 .entry(key)

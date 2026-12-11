@@ -220,6 +220,36 @@ impl Db {
             .await?)
     }
 
+    /// The IDs of a comment's direct children of one type (`get_comments( array( 'parent' => $parent, 'type' =>
+    /// $type, 'status' => ..., 'fields' => 'ids' ) )`), newest first like WP_Comment_Query's default order. An
+    /// empty `approved` list stands for the status `any`.
+    pub async fn comment_children_of_type(
+        &self,
+        parent: u64,
+        comment_type: &str,
+        approved: &[&str],
+    ) -> Result<Vec<u64>> {
+        let status = if approved.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " AND comment_approved IN ({})",
+                vec!["?"; approved.len()].join(", ")
+            )
+        };
+        let sql = format!(
+            "SELECT comment_ID FROM {} WHERE comment_parent = ? AND comment_type = ?{status} ORDER BY comment_date_gmt DESC, comment_ID DESC",
+            self.prefix.table("comments")
+        );
+        let mut query = sqlx::query_scalar(AssertSqlSafe(sql))
+            .bind(parent)
+            .bind(comment_type);
+        for value in approved {
+            query = query.bind(*value);
+        }
+        Ok(query.fetch_all(&self.pool).await?)
+    }
+
     /// Comment IDs whose parent is `parent`.
     pub async fn comment_children(&self, parent: u64) -> Result<Vec<u64>> {
         let sql = format!(
