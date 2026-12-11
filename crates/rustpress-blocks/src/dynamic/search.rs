@@ -2,12 +2,56 @@
 
 use rustpress_core::formatting::{esc_attr, esc_url};
 use rustpress_core::kses::kses_post;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::Result;
 use crate::html::TagEditor;
 use crate::render::BlockCtx;
+use crate::style_engine::to_kebab_case;
 use crate::supports::safecss_filter_attr;
+
+/// `intval()` of a string: the leading integer, 0 without one.
+fn php_intval(text: &str) -> i64 {
+    let t = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
+    let (sign, digits) = match t.strip_prefix('-') {
+        Some(rest) => (-1, rest),
+        None => (1, t.strip_prefix('+').unwrap_or(t)),
+    };
+    let end = digits.bytes().take_while(u8::is_ascii_digit).count();
+    digits[..end].parse::<i64>().map_or(0, |n| sign * n)
+}
+
+/// `is_numeric()` of a string.
+fn is_numeric(text: &str) -> bool {
+    let t = text.trim_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
+    let t = t.strip_prefix(['+', '-']).unwrap_or(t);
+    let (mantissa, exponent) = match t.find(['e', 'E']) {
+        Some(i) => (&t[..i], Some(&t[i + 1..])),
+        None => (t, None),
+    };
+    let (int, frac) = match mantissa.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (mantissa, None),
+    };
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    digits(int)
+        && frac.is_none_or(digits)
+        && (!int.is_empty() || frac.is_some_and(|f| !f.is_empty()))
+        && exponent.is_none_or(|e| {
+            let e = e.strip_prefix(['+', '-']).unwrap_or(e);
+            !e.is_empty() && digits(e)
+        })
+}
+
+/// A scalar as PHP prints it in a string.
+fn php_string(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Bool(true) => "1".to_owned(),
+        Value::Bool(false) | Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
 
 fn non_empty<'a>(attrs: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     attrs
@@ -63,6 +107,18 @@ fn styles(attrs: &Map<String, Value>) -> Styles {
             esc_attr(unit)
         ));
     }
+    // 7.2: minimum width and height.
+    let dimensions = crate::style_engine::get_styles(
+        &json!({ "dimensions": {
+            "minWidth": style_path(attrs, &["dimensions", "minWidth"]),
+            "minHeight": style_path(attrs, &["dimensions", "minHeight"]),
+        } }),
+        false,
+    )
+    .css;
+    if !dimensions.is_empty() {
+        wrapper.push(dimensions);
+    }
     // Borders: `style.border.{width,color,style}` plus per-side values.
     for property in ["width", "color", "style"] {
         for side in [
@@ -102,33 +158,74 @@ fn styles(attrs: &Map<String, Value>) -> Styles {
     }
     if let Some(radius) = style_path(attrs, &["border", "radius"]) {
         let default_padding = "4px";
-        let radius = match radius {
-            Value::Number(n) => format!("{n}px"),
-            Value::String(s) => s.clone(),
-            _ => String::new(),
+        let preset = |value: String| {
+            if value.contains("var:preset|border-radius|") {
+                format!(
+                    "var(--wp--preset--border-radius--{})",
+                    to_kebab_case(value.rsplit('|').next().unwrap_or(""))
+                )
+            } else {
+                value
+            }
         };
-        let radius = if radius.contains("var:preset|border-radius|") {
-            format!(
-                "var(--wp--preset--border-radius--{})",
-                radius.rsplit('|').next().unwrap_or("")
-            )
+        if let Value::Object(corners) = radius {
+            // Individual corners, `topLeft` becoming `top-left`.
+            for (key, value) in corners {
+                let value = match value {
+                    Value::Null => continue,
+                    Value::String(s) => preset(s.clone()),
+                    other => php_string(other),
+                };
+                let mut name = String::new();
+                for (i, c) in key.chars().enumerate() {
+                    if i > 0 && c.is_ascii_uppercase() {
+                        name.push('-');
+                    }
+                    name.push(c);
+                }
+                let name = name.to_lowercase();
+                let declaration =
+                    format!("border-{}-radius: {};", esc_attr(&name), esc_attr(&value));
+                input.push(declaration.clone());
+                button.push(declaration);
+                if button_inside
+                    && (php_intval(&value) != 0
+                        || value.contains("var(--wp--preset--border-radius--"))
+                {
+                    wrapper.push(format!(
+                        "border-{}-radius: calc({} + {default_padding});",
+                        esc_attr(&name),
+                        esc_attr(&value)
+                    ));
+                }
+            }
         } else {
-            radius
-        };
-        if !radius.is_empty() {
+            // Numbers are pixels, for backwards compatibility.
+            let radius = match radius {
+                Value::Number(n) => format!("{n}px"),
+                Value::String(s) if is_numeric(s) => format!("{s}px"),
+                other => preset(php_string(other)),
+            };
             let declaration = format!("border-radius: {};", esc_attr(&radius));
             input.push(declaration.clone());
             button.push(declaration);
-            if button_inside
-                && (radius
-                    .trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%')
-                    .parse::<f64>()
-                    != Ok(0.0))
-            {
+            if button_inside && php_intval(&radius) != 0 {
                 wrapper.push(format!(
                     "border-radius: calc({} + {default_padding});",
                     esc_attr(&radius)
                 ));
+            }
+        }
+    }
+    // 7.2: the shadow lands on the same elements as the border.
+    if let Some(shadow) = style_path(attrs, &["shadow"]).filter(|s| s.is_string()) {
+        let css = crate::style_engine::get_styles(&json!({ "shadow": shadow }), false).css;
+        if !css.is_empty() {
+            if button_inside {
+                wrapper.push(css);
+            } else {
+                button.push(css.clone());
+                input.push(css);
             }
         }
     }
@@ -148,6 +245,17 @@ fn styles(attrs: &Map<String, Value>) -> Styles {
     }
     if let Some(c) = style_path(attrs, &["color", "gradient"]).and_then(Value::as_str) {
         color_target(format!("background: {c};"));
+    }
+    // 7.2: the background skips serialization and follows the colors.
+    if let Some(gradient) = style_path(attrs, &["background", "gradient"]) {
+        let css = crate::style_engine::get_styles(
+            &json!({ "background": { "gradient": gradient } }),
+            false,
+        )
+        .css;
+        if !css.is_empty() {
+            color_target(css);
+        }
     }
     let typography = typography_styles(attrs);
     if !typography.is_empty() {
@@ -226,6 +334,7 @@ fn color_classes(attrs: &Map<String, Value>) -> String {
         || style_path(attrs, &["color", "background"]).is_some()
         || named_gradient.is_some()
         || style_path(attrs, &["color", "gradient"]).is_some()
+        || style_path(attrs, &["background", "gradient"]).is_some()
     {
         classes.push("has-background".to_owned());
     }
