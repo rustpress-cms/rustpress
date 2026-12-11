@@ -1783,8 +1783,12 @@ pub async fn render_document_with(
     footer_scripts.push_str(&style_printer.links(&footer_styles));
     // MediaElement: jQuery in the head, the player scripts in the footer. The scripts plugins enqueue for the head
     // follow, after their dependencies.
-    let mut printer = crate::plugin_assets::ScriptPrinter::new(&includes_url, "3.7.1", "3.4.1")
-        .with_packages(&theme.wp_root, site);
+    let mut printer = crate::plugin_assets::ScriptPrinter::new(
+        &includes_url,
+        &crate::classic::script_version(&theme.wp_root, "jquery-core", "3.7.1"),
+        &crate::classic::script_version(&theme.wp_root, "jquery-migrate", "3.6.0"),
+    )
+    .with_packages(&theme.wp_root, site);
     let mut head_scripts = String::new();
     // `wp-embed`, enqueued by `wp_maybe_enqueue_oembed_host_js()` while the template rendered, before `wp_head()`; the
     // head prints the scripts in the order they were enqueued.

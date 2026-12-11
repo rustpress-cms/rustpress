@@ -217,20 +217,20 @@ pub(super) async fn post_terms(bc: &BlockCtx<'_>) -> Result<String> {
         .filter(|s| !s.is_empty())
         .unwrap_or(" ");
     let wrapper = bc.wrapper_attributes(&[("class", classes.join(" "))]);
+    // `wp_kses_post()` of the opening wrapper with its prefix, and of the suffix with the closing tag: since 7.2
+    // this writes the wrapper's attributes in sorted order.
     let mut prefix = format!("<div {wrapper}>");
     if let Some(p) = bc.attr_str("prefix").filter(|p| !p.is_empty()) {
         prefix.push_str(&format!(
-            "<span class=\"wp-block-post-terms__prefix\">{}</span>",
-            kses_post(p)
+            "<span class=\"wp-block-post-terms__prefix\">{p}</span>"
         ));
     }
+    let prefix = kses_post(&prefix);
     let mut suffix = "</div>".to_owned();
     if let Some(s) = bc.attr_str("suffix").filter(|s| !s.is_empty()) {
-        suffix = format!(
-            "<span class=\"wp-block-post-terms__suffix\">{}</span>{suffix}",
-            kses_post(s)
-        );
+        suffix = format!("<span class=\"wp-block-post-terms__suffix\">{s}</span>{suffix}");
     }
+    let suffix = kses_post(&suffix);
 
     let mut terms = bc
         .env

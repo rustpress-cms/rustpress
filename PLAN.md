@@ -98,6 +98,8 @@ The reference stack, the tools and the working rules are in [AGENTS.md](AGENTS.m
     mailers, the log or the administration.
 - **Following WordPress** – `WORDPRESS_VERSION` is the target; a daily workflow opens an issue per release with the
   report of `dev/wp-diff.sh`; `dev/wp-bump.sh` moves the reference. 7.1.5 was followed (issue #90).
+  7.2 (issue #121) is followed on the branch `wp-7.2`: `wp_kses()` runs on the HTML API like
+  `wp_sanitize_html_kses()` (`rustpress-core` `kses.rs`, `html_api.rs`), checked against 7.2 on 33,500 inputs.
 - **Review** – the security and robustness findings of the review of 2026-10-26 (A1, A2) are fixed except S12; the
   performance work (A3) is done except the rest of P14/P15. RustPress answers most pages faster than the reference.
 - **Packaging** – release tags `v*` build every package and container image; the server also runs as CGI on shared

@@ -23,6 +23,7 @@ const PROPERTIES: &[(&str, &[&str])] = &[
         "background-attachment",
         &["background", "backgroundAttachment"],
     ),
+    ("background-clip", &["background", "backgroundClip"]),
     ("border-radius", &["border", "radius"]),
     ("border-top-left-radius", &["border", "radius", "topLeft"]),
     ("border-top-right-radius", &["border", "radius", "topRight"]),
@@ -991,10 +992,8 @@ impl<'a> GlobalStyles<'a> {
         }
 
         // Block gap becomes layout rules for the block's layout classes.
-        if let Some(gap) = node
-            .get("spacing")
-            .and_then(|s| s.get("blockGap"))
-            .and_then(Value::as_str)
+        if let Some((gap, row_gap)) =
+            block_gap_values(node.get("spacing").and_then(|s| s.get("blockGap")))
         {
             let class_base = block_class(name);
             let base = class_base.trim_start_matches('.');
@@ -1002,7 +1001,7 @@ impl<'a> GlobalStyles<'a> {
                 css.push_str(&layout_spacing_rules(
                     kind,
                     &format!(".{base}-{class}"),
-                    gap,
+                    layout_gap(kind, &gap, &row_gap),
                 ));
             }
         }
@@ -1125,7 +1124,21 @@ impl<'a> GlobalStyles<'a> {
                 text
             };
             let feature = path[0].to_owned();
-            out.push((feature, (*property).to_owned(), text));
+            // 7.2: background clipping needs the vendor prefixed properties.
+            let clip: &[(&str, &str)] = match (*property, text.as_str()) {
+                ("background-clip", "text") => &[
+                    ("-webkit-background-clip", "text"),
+                    ("-webkit-text-fill-color", "transparent"),
+                ],
+                ("background-clip", "border-box" | "padding-box" | "content-box") => {
+                    &[("-webkit-text-fill-color", "currentColor")]
+                }
+                _ => &[],
+            };
+            out.push((feature.clone(), (*property).to_owned(), text));
+            for (name, value) in clip {
+                out.push((feature.clone(), (*name).to_owned(), (*value).to_owned()));
+            }
         }
         out
     }
@@ -1195,6 +1208,45 @@ fn flatten_custom(map: &Map<String, Value>, prefix: &str, out: &mut String) {
 }
 
 /// Spacing rules of one layout type below `selector` (e.g. `.is-layout-flow`).
+/// The block gap of a styles node for `get_layout_styles()`: `(gap, row gap)`. A split value (`top`/`left`, 7.2:
+/// either one, the other `0`) becomes the shorthand `row column`; the flow layouts use the row gap alone.
+fn block_gap_values(value: Option<&Value>) -> Option<(String, String)> {
+    let text = |v: &Value| match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    };
+    match value? {
+        Value::Object(sides) => {
+            let row = sides.get("top").filter(|v| !v.is_null());
+            let column = sides.get("left").filter(|v| !v.is_null());
+            if row.is_none() && column.is_none() {
+                return None;
+            }
+            let row = row.map_or(Some("0".to_owned()), text)?;
+            let column = column.map_or(Some("0".to_owned()), text)?;
+            let gap = if row == column {
+                row.clone()
+            } else {
+                format!("{row} {column}")
+            };
+            (!gap.is_empty()).then_some((gap, row))
+        }
+        other => text(other)
+            .filter(|s| !s.is_empty())
+            .map(|s| (s.clone(), s)),
+    }
+}
+
+/// The gap a layout type uses: the row gap for the flow layouts (7.2), the whole value otherwise.
+fn layout_gap<'a>(kind: &str, gap: &'a str, row_gap: &'a str) -> &'a str {
+    if matches!(kind, "default" | "constrained") {
+        row_gap
+    } else {
+        gap
+    }
+}
+
 fn layout_spacing_rules(kind: &str, selector: &str, gap: &str) -> String {
     let wrap = |extra: &str| format!(":root :where({selector}){extra}");
     match kind {
@@ -1296,6 +1348,31 @@ mod tests {
             ),
             ":root :where(.f textarea, .f input:not([type=submit])){a:b;}:root :where(.f label){c:d;}"
         );
+    }
+
+    #[test]
+    fn split_block_gaps_use_the_row_gap_in_flow_layouts() {
+        // `WP_Theme_JSON::get_layout_styles()` of WordPress 7.2.
+        let gaps = |v: Value| super::block_gap_values(Some(&v));
+        assert_eq!(
+            gaps(serde_json::json!({"left": "2rem"})),
+            Some(("0 2rem".to_owned(), "0".to_owned()))
+        );
+        assert_eq!(
+            gaps(serde_json::json!({"top": "1rem", "left": "3rem"})),
+            Some(("1rem 3rem".to_owned(), "1rem".to_owned()))
+        );
+        assert_eq!(
+            gaps(serde_json::json!({"top": "1rem", "left": "1rem"})),
+            Some(("1rem".to_owned(), "1rem".to_owned()))
+        );
+        assert_eq!(gaps(serde_json::json!({"right": "1rem"})), None);
+        assert_eq!(
+            gaps(serde_json::json!("2em")),
+            Some(("2em".to_owned(), "2em".to_owned()))
+        );
+        assert_eq!(super::layout_gap("constrained", "0 2rem", "0"), "0");
+        assert_eq!(super::layout_gap("grid", "0 2rem", "0"), "0 2rem");
     }
 
     #[test]

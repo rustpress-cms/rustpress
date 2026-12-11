@@ -490,11 +490,21 @@ pub fn theme_supports_json(
     Some(json!({ "version": 3, "settings": settings }))
 }
 
-/// jQuery's versions as `script-loader.php` registers them.
-pub(super) fn script_version(wp_root: &std::path::Path, handle: &str, default: &str) -> String {
+/// jQuery's versions as `script-loader.php` registers them, read once per WordPress root.
+pub(crate) fn script_version(wp_root: &std::path::Path, handle: &str, default: &str) -> String {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<(std::path::PathBuf, String), Option<String>>>> =
+        OnceLock::new();
+    let key = (wp_root.to_path_buf(), handle.to_owned());
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(found) = cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
+        return found.unwrap_or_else(|| default.to_owned());
+    }
     let text = crate::document::read(&wp_root.join("wp-includes").join("script-loader.php"))
         .unwrap_or_default();
     let marker = format!("'{handle}'");
+    let mut found = None;
     for line in text.lines() {
         if line
             .trim_start()
@@ -502,8 +512,12 @@ pub(super) fn script_version(wp_root: &std::path::Path, handle: &str, default: &
             && let Some(rest) = line.rsplit("array(),").next()
             && let Some(v) = rest.split('\'').nth(1)
         {
-            return v.to_owned();
+            found = Some(v.to_owned());
+            break;
         }
     }
-    default.to_owned()
+    if let Ok(mut c) = cache.lock() {
+        c.insert(key, found.clone());
+    }
+    found.unwrap_or_else(|| default.to_owned())
 }

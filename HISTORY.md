@@ -1968,6 +1968,35 @@ Item 7 of the plan of 2026-11-30.
   them header and SMTP command injection) and three against `serde_json` 1.0.154 (RUSTSEC-2026-0649, -0650, -0659);
   `Cargo.lock` moves to `lettre` 0.11.26 and `serde_json` 1.0.157, and `cargo audit` passes again.
 
+## WordPress 7.2: kses on the HTML API (2026-12-11)
+
+Part of the move to 7.2 (issue #121, branch `wp-7.2`).
+
+- **What changed in WordPress.** 7.2 rewrites `wp_kses()` on the HTML API (`wp_sanitize_html_kses()`, on by default
+  through `wp_kses_force_legacy_parser`): the content is tokenized like `WP_HTML_Tag_Processor` and every allowed tag
+  is written again by a new tag processor. Attributes therefore come out in the order of `sort_start_ascending()`
+  (the strcmp of ` name="value"`, so `class` before `style`), a value keeps its own escaping when sanitizing did not
+  change it (with character references normalized: `&#039;` becomes `&#39;`, a missing `;` is added, a lone `&` is
+  escaped), void tags lose ` /`, the contents of SCRIPT, STYLE, IFRAME and the other special atomic elements go with a
+  tag that is not allowed, a leading newline of PRE and LISTING is kept, foreign content (SVG, MathML) is only kept when
+  balanced, templates and PLAINTEXT are handled, and block comment delimiters are written again with their attributes
+  through `filter_block_kses_value()` (the pre_kses filters `wp_pre_kses_less_than()` and
+  `wp_pre_kses_block_attributes()` no longer run). `safecss_filter_attr()` takes `text-shadow`, `background-clip` and
+  the anchor positioning properties.
+- **Port.** `rustpress-core/src/html_api.rs` holds `WP_HTML_Decoder`, the tokenizer of `WP_HTML_Tag_Processor`
+  (comments of every kind, doctypes, processing instructions, funky comments, CDATA in foreign content, RCDATA, RAWTEXT
+  and script data) and the delimiter scan of `WP_Block_Processor`; `kses_json.rs` reads block attributes into PHP
+  arrays as `json_decode()` does (integer keys, lists, `-0`, big integers as floats) and writes them back like
+  `serialize_block_attributes()`, so `{}` becomes `[]` as in WordPress. `kses.rs` has the sanitizer itself; the legacy
+  splitting code is gone (`wp_kses_hair()` stays for `wp_rel_ugc()`).
+- **Checked.** 33,500 inputs (the goldens plus 30,000 random ones) through `wp_kses_post()`, `wp_kses_data()` and the
+  comment filters of the 7.2 reference: 0 differences. `dev/kses-golden.py` and `dev/kses-post-golden.py` run on Linux
+  as well now and also write the block golden of the pattern directory, the plugin description golden and 1,500 seeded
+  random cases. The goldens of ACF 6.8.10, WPForms Lite 2.0.4 and Complianz 7.5.6 were recorded again with the plugins
+  on 7.2 (their output passes through kses), and the Site Kit verification tag follows the sorted attributes.
+- **Post Terms.** The block passes its wrapper with prefix and suffix through `wp_kses_post()` as WordPress does, so the
+  wrapper's attributes are sorted (`class` before `style`); the golden pages are equal again.
+
 ## WordPress 7.2: new REST routes and abilities (2026-12-11)
 
 Part of the move to WordPress 7.2 (issue #121), compared with a 7.2 reference.
