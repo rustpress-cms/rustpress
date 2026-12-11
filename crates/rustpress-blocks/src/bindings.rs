@@ -520,7 +520,7 @@ mod tests {
                 &Value::String("New <strong>one</strong><script>x</script>".into()),
                 &[]
             ),
-            "\n<h2 class=\"wp-block-heading\">New <strong>one</strong>x</h2>\n"
+            "\n<h2 class=\"wp-block-heading\">New <strong>one</strong></h2>\n"
         );
         let list_item = block_type(serde_json::json!({
             "content": { "type": "rich-text", "source": "rich-text", "selector": "li" }

@@ -165,7 +165,7 @@ pub fn must_use(wp_root: &Path) -> Vec<PluginInfo> {
 
 #[cfg(test)]
 mod kses_tests {
-    /// `wp_kses( $text, $allowed_tags )` of WordPress 7.1.5 with the tags of plugin descriptions.
+    /// `wp_kses( $text, $allowed_tags )` of WordPress 7.2 with the tags of plugin descriptions (`dev/kses-post-golden.py`).
     #[test]
     fn descriptions_are_cleaned_like_wordpress() {
         let cases: Vec<serde_json::Value> =

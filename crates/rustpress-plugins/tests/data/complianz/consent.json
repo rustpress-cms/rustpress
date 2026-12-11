@@ -7203,7 +7203,7 @@
             "service": "youtube",
             "placeholderContent": "<p>Please accept</p><script>alert(1)</script>"
         },
-        "expected": "<div class=\"cmplz-consent-area cmplz-placeholder\" data-post_id=\"12\" data-block_id=\"abc-1\" data-category=\"statistics\" data-service=\"youtube\">\n\t\t<p>Please accept</p>alert(1)\t</div>\n\t"
+        "expected": "<div class=\"cmplz-consent-area cmplz-placeholder\" data-post_id=\"12\" data-block_id=\"abc-1\" data-category=\"statistics\" data-service=\"youtube\">\n\t\t<p>Please accept</p>\t</div>\n\t"
     },
     {
         "kind": "block",

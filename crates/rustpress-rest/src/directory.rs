@@ -36,71 +36,11 @@ fn php_serialize(args: &[(String, Arg)]) -> String {
     out
 }
 
-/// `wp_kses_post()` of block content: `filter_block_content()` (the `pre_kses` filter `wp_pre_kses_block_attributes()`)
-/// runs each string of the block attributes through `wp_kses_post()` and writes the blocks again, which escapes the
-/// attributes the way `serialize_block_attributes()` does; then the whole content is split into tags as usual, so
-/// the HTML of the blocks is cleaned and its tags are written again (a second space before `/>` goes).
+/// `wp_kses_post()` of block content. Since WordPress 7.2 `wp_kses()` itself normalizes the block delimiters and
+/// filters their attributes (`wp_sanitize_html_kses()`); the `pre_kses` filter `wp_pre_kses_block_attributes()` no
+/// longer runs.
 fn filter_block_content(content: &str) -> String {
-    /// `filter_block_kses_value()`; `template_part` is a `core/template-part` block, whose `tagName` must be an
-    /// allowed tag (`filter_block_core_template_part_attributes()`).
-    fn clean_value(value: &mut Value, template_part: bool) {
-        match value {
-            Value::String(s) => *s = rustpress_core::kses::kses_post(s),
-            Value::Array(items) => items.iter_mut().for_each(|v| clean_value(v, template_part)),
-            Value::Object(map) => clean_map(map, template_part),
-            _ => {}
-        }
-    }
-    /// A key that the filter changes is unset and set again, so it moves to the end.
-    fn clean_map(map: &mut serde_json::Map<String, Value>, template_part: bool) {
-        let mut kept = serde_json::Map::new();
-        let mut moved = Vec::new();
-        for (key, mut value) in std::mem::take(map) {
-            let filtered = rustpress_core::kses::kses_post(&key);
-            clean_value(&mut value, template_part);
-            if template_part
-                && filtered == "tagName"
-                && let Value::String(tag) = &value
-                && !tag.is_empty()
-                && tag != "0"
-                && !rustpress_core::kses::Allowed::post().allows_tag(tag)
-            {
-                value = Value::String(String::new());
-            }
-            if filtered == key {
-                kept.insert(key, value);
-            } else {
-                moved.push((filtered, value));
-            }
-        }
-        for (key, value) in moved {
-            kept.insert(key, value);
-        }
-        *map = kept;
-    }
-    fn clean(block: &mut rustpress_blocks::parser::Block) {
-        let template_part = block.name.as_deref() == Some("core/template-part");
-        clean_map(&mut block.attrs, template_part);
-        block.inner_blocks.iter_mut().for_each(clean);
-    }
-    rustpress_core::kses::kses_post_with_blocks(content, &|content: &str| {
-        // `_filter_block_content_callback()`: a comment that ends in `--->` loses its extra dashes.
-        static DASHES: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-        let dashes =
-            DASHES.get_or_init(|| regex::Regex::new(r"<!--(.*?)--->").expect("valid regex"));
-        let content = if content.contains("<!--") && content.contains("--->") {
-            dashes
-                .replace_all(content, |c: &regex::Captures| {
-                    format!("<!--{}-->", c[1].trim_end_matches('-'))
-                })
-                .into_owned()
-        } else {
-            content.to_owned()
-        };
-        let mut blocks = rustpress_blocks::parser::parse_blocks(&content);
-        blocks.iter_mut().for_each(clean);
-        rustpress_blocks::serializer::serialize_blocks(&blocks)
-    })
+    rustpress_core::kses::kses_post(content)
 }
 
 impl Rest<'_> {
@@ -313,7 +253,7 @@ impl Rest<'_> {
 
 #[cfg(test)]
 mod tests {
-    /// `wp_kses_post()` of WordPress 7.1.5 for block content (from `php -r 'echo wp_kses_post(...)'` in the reference).
+    /// `wp_kses_post()` of WordPress 7.2 for block content (`dev/kses-post-golden.py`).
     #[test]
     fn block_content_is_cleaned_like_wp_kses_post() {
         let cases: Vec<serde_json::Value> =

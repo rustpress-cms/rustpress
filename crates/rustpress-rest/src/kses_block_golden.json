@@ -1,15 +1,15 @@
 [
  {
   "input": "<!-- wp:image {\"id\":5,\"sizeSlug\":\"large\"} -->\n<figure class=\"wp-block-image size-large\"><img src=\"https://s.w.org/a.jpg\" alt=\"\"  /></figure>\n<!-- /wp:image -->",
-  "expected": "<!-- wp:image {\"id\":5,\"sizeSlug\":\"large\"} -->\n<figure class=\"wp-block-image size-large\"><img src=\"https://s.w.org/a.jpg\" alt=\"\" /></figure>\n<!-- /wp:image -->"
+  "expected": "<!-- wp:image {\"id\":5,\"sizeSlug\":\"large\"} -->\n<figure class=\"wp-block-image size-large\"><img alt=\"\" src=\"https://s.w.org/a.jpg\"></figure>\n<!-- /wp:image -->"
  },
  {
   "input": "<!-- wp:paragraph {\"placeholder\":\"<b>x</b><script>y</script>\"} -->\n<p onclick=\"z\">Hi &amp; <script>alert(1)</script> there <br  /></p>\n<!-- /wp:paragraph -->",
-  "expected": "&lt;!-- wp:paragraph {&quot;placeholder&quot;:&quot;<b>x</b>y\"} --&gt;\n<p>Hi &amp; alert(1) there <br /></p>\n<!-- /wp:paragraph -->"
+  "expected": "<!-- wp:paragraph {\"placeholder\":\"\\u003cb\\u003ex\\u003c/b\\u003e\"} -->\n<p>Hi &amp;  there <br></p>\n<!-- /wp:paragraph -->"
  },
  {
   "input": "<!-- wp:spacer {\"height\":\"50px\"}  /-->\n<!-- wp:separator --->\n<hr class=\"wp-block-separator\"/>\n<!-- /wp:separator -->",
-  "expected": "<!-- wp:spacer {\"height\":\"50px\"} /-->\n<!-- wp:separator -->\n<hr class=\"wp-block-separator\" />\n<!-- /wp:separator -->"
+  "expected": "<!-- wp:spacer {\"height\":\"50px\"} /-->\n<!-- wp:separator --->\n<hr class=\"wp-block-separator\">\n"
  },
  {
   "input": "<!-- wp:template-part {\"slug\":\"header\",\"tagName\":\"script\"} /--><!-- wp:template-part {\"slug\":\"f\",\"tagName\":\"footer\"} /-->",
@@ -17,10 +17,38 @@
  },
  {
   "input": "<!-- wp:group {\"style\":{\"spacing\":{\"padding\":\"var:preset|spacing|50\"}},\"<i>k</i>\":\"v\",\"z\":1} -->\n<div class=\"wp-block-group\" style=\"padding: 1px\"><!-- wp:heading -->\n<h2 class=\"wp-block-heading\">A &nbsp; B &#8217; &foo;</h2>\n<!-- /wp:heading --></div>\n<!-- /wp:group -->",
-  "expected": "&lt;!-- wp:group {&quot;style&quot;:{&quot;spacing&quot;:{&quot;padding&quot;:&quot;var:preset|spacing|50&quot;}},&quot;<i>k</i>\":\"v\",\"z\":1} --&gt;\n<div class=\"wp-block-group\" style=\"padding: 1px\"><!-- wp:heading -->\n<h2 class=\"wp-block-heading\">A &nbsp; B &#8217; &amp;foo;</h2>\n<!-- /wp:heading --></div>\n<!-- /wp:group -->"
+  "expected": "<!-- wp:group {\"style\":{\"spacing\":{\"padding\":\"var:preset|spacing|50\"}},\"\\u003ci\\u003ek\\u003c/i\\u003e\":\"v\",\"z\":1} -->\n<div class=\"wp-block-group\" style=\"padding: 1px\"><!-- wp:heading -->\n<h2 class=\"wp-block-heading\">A &nbsp; B &#8217; &amp;foo;</h2>\n<!-- /wp:heading --></div>\n<!-- /wp:group -->"
  },
  {
   "input": "<p>a < b and c > d</p><iframe src=\"x\"></iframe><input type=\"text\"  />",
-  "expected": "<p>a <b> d</p>"
+  "expected": "<p>a &lt; b and c &gt; d</p>"
+ },
+ {
+  "input": "<!-- wp:group {\"tagName\":\"main\",\"style\":{\"spacing\":{\"padding\":\"1rem\"}}} -->\n<main class=\"wp-block-group\" style=\"padding:1rem\"><!-- wp:heading -->\n<h2 class=\"wp-block-heading\">T</h2>\n<!-- /wp:heading --></main>\n<!-- /wp:group -->",
+  "expected": "<!-- wp:group {\"tagName\":\"main\",\"style\":{\"spacing\":{\"padding\":\"1rem\"}}} -->\n<main class=\"wp-block-group\" style=\"padding:1rem\"><!-- wp:heading -->\n<h2 class=\"wp-block-heading\">T</h2>\n<!-- /wp:heading --></main>\n<!-- /wp:group -->"
+ },
+ {
+  "input": "<!-- wp:template-part {\"slug\":\"header\",\"tagName\":\"script\"} /-->\n<!-- wp:template-part {\"slug\":\"footer\",\"tagName\":\"footer\"} /-->",
+  "expected": "<!-- wp:template-part {\"slug\":\"header\",\"tagName\":\"\"} /-->\n<!-- wp:template-part {\"slug\":\"footer\",\"tagName\":\"footer\"} /-->"
+ },
+ {
+  "input": "<!-- wp:post-terms {\"term\":\"category\",\"style\":{\"typography\":{\"textTransform\":\"uppercase\"}}} /-->",
+  "expected": "<!-- wp:post-terms {\"term\":\"category\",\"style\":{\"typography\":{\"textTransform\":\"uppercase\"}}} /-->"
+ },
+ {
+  "input": "<!-- wp:cover {\"url\":\"https://s.w.org/c.jpg\",\"dimRatio\":50,\"overlayColor\":\"black\",\"isUserOverlayColor\":true,\"minHeight\":400,\"customGradient\":\"linear-gradient(135deg,rgb(0,0,0) 0%,rgb(255,255,255) 100%)\",\"layout\":{\"type\":\"constrained\"}} -->\n<div class=\"wp-block-cover\" style=\"min-height:400px\"><span aria-hidden=\"true\" class=\"wp-block-cover__background has-black-background-color has-background-dim\"></span><img class=\"wp-block-cover__image-background\" alt=\"\" src=\"https://s.w.org/c.jpg\" data-object-fit=\"cover\"/><div class=\"wp-block-cover__inner-container\"><!-- wp:paragraph {\"align\":\"center\"} -->\n<p class=\"has-text-align-center\">--&gt; x</p>\n<!-- /wp:paragraph --></div></div>\n<!-- /wp:cover -->",
+  "expected": "<!-- wp:cover {\"url\":\"https://s.w.org/c.jpg\",\"dimRatio\":50,\"overlayColor\":\"black\",\"isUserOverlayColor\":true,\"minHeight\":400,\"customGradient\":\"linear-gradient(135deg,rgb(0,0,0) 0%,rgb(255,255,255) 100%)\",\"layout\":{\"type\":\"constrained\"}} -->\n<div class=\"wp-block-cover\" style=\"min-height:400px\"><span aria-hidden=\"true\" class=\"wp-block-cover__background has-black-background-color has-background-dim\"></span><img alt=\"\" class=\"wp-block-cover__image-background\" data-object-fit=\"cover\" src=\"https://s.w.org/c.jpg\"><div class=\"wp-block-cover__inner-container\"><!-- wp:paragraph {\"align\":\"center\"} -->\n<p class=\"has-text-align-center\">--&gt; x</p>\n<!-- /wp:paragraph --></div></div>\n<!-- /wp:cover -->"
+ },
+ {
+  "input": "<!-- wp:buttons -->\n<div class=\"wp-block-buttons\"><!-- wp:button {\"className\":\"is-style-outline\"} -->\n<div class=\"wp-block-button is-style-outline\"><a class=\"wp-block-button__link wp-element-button\" href=\"https://wordpress.org/\">Go</a></div>\n<!-- /wp:button --></div>\n<!-- /wp:buttons -->",
+  "expected": "<!-- wp:buttons -->\n<div class=\"wp-block-buttons\"><!-- wp:button {\"className\":\"is-style-outline\"} -->\n<div class=\"wp-block-button is-style-outline\"><a class=\"wp-block-button__link wp-element-button\" href=\"https://wordpress.org/\">Go</a></div>\n<!-- /wp:button --></div>\n<!-- /wp:buttons -->"
+ },
+ {
+  "input": "<!-- wp:html -->\n<svg viewBox=\"0 0 10 10\"><path d=\"M0 0h10v10z\"/></svg><script>x()</script>\n<!-- /wp:html -->",
+  "expected": "<!-- wp:html -->\n\n<!-- /wp:html -->"
+ },
+ {
+  "input": "<!-- wp:list -->\n<ul class=\"wp-block-list\"><!-- wp:list-item -->\n<li>a</li>\n<!-- /wp:list-item --></ul>\n<!-- /wp:list --><!-- wp:separator /--><!--  wp:spacer   {\"height\":\"20px\"}   /-->",
+  "expected": "<!-- wp:list -->\n<ul class=\"wp-block-list\"><!-- wp:list-item -->\n<li>a</li>\n<!-- /wp:list-item --></ul>\n<!-- /wp:list --><!-- wp:separator /--><!-- wp:spacer {\"height\":\"20px\"} /-->"
  }
 ]

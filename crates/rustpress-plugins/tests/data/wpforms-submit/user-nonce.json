@@ -64,15 +64,16 @@
         },
         "id": "9300"
     },
-    "now": 1794172737,
-    "secret": "t8gWedj08loeI4fRQszTD1i9ML4AijKkMCYzXAUM9eo=",
+    "now": 1796992772,
+    "secret": "g9wqMdtbyEzQYPyNzc1RuYpK8P90N2kisNPtK5g58iw=",
     "settings": {
+        "gdpr": true,
         "modern-markup": "1",
         "modern-markup-is-set": true,
         "modern-markup-hide-setting": true
     },
-    "query": "action=wpforms_submit&wpforms[id]=9300&wpforms[nonce]=06a9b34b32&wpforms[fields][1][first]=Ada&wpforms[fields][1][last]=L&wpforms[fields][2]=ada%40example.com&page_url=http%3A%2F%2Flocalhost%3A8080%2Fcontact%2F%3Fa%3Db%26c%3D%25C3%25A4&page_title=Contact+%26+%3Cmore%3E&page_id=2&url_referer=http%3A%2F%2Flocalhost%3A8080%2Ffrom%2F",
-    "nonce": "06a9b34b32",
+    "query": "action=wpforms_submit&wpforms[id]=9300&wpforms[nonce]=c5c02fae61&wpforms[fields][1][first]=Ada&wpforms[fields][1][last]=L&wpforms[fields][2]=ada%40example.com&page_url=http%3A%2F%2Flocalhost%3A8080%2Fcontact%2F%3Fa%3Db%26c%3D%25C3%25A4&page_title=Contact+%26+%3Cmore%3E&page_id=2&url_referer=http%3A%2F%2Flocalhost%3A8080%2Ffrom%2F",
+    "nonce": "c5c02fae61",
     "user_data": {
         "id": 1,
         "display_name": "admin",
