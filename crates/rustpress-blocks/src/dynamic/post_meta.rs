@@ -353,8 +353,11 @@ pub(super) async fn post_excerpt(bc: &BlockCtx<'_>) -> Result<String> {
         content.push_str(&format!(
             "</p><p class=\"wp-block-post-excerpt__more-text\">{more_text}</p>"
         ));
+    } else if more_text.is_empty() {
+        content.push_str("</p>");
     } else {
-        content.push_str(&format!(" {more_text}</p>"));
+        let separator = if excerpt.is_empty() { "" } else { " " };
+        content.push_str(&format!("{separator}{more_text}</p>"));
     }
     Ok(format!("<div {wrapper}>{content}</div>"))
 }

@@ -160,7 +160,27 @@ fn colors(bt: &BlockType, attrs: &Map<String, Value>) -> Attrs {
             .or_else(|| style_path(attrs, &["color", "gradient"]).cloned());
         color.insert("gradient".into(), value.unwrap_or(Value::Null));
     }
-    style_and_classes(get_styles(&json!({ "color": color }), true))
+    let mut styles = get_styles(&json!({ "color": color }), true);
+    // 7.2: a background clipped to the text is not a background of the block.
+    let clips_to_text = style_path(attrs, &["background", "backgroundClip"])
+        .and_then(Value::as_str)
+        == Some("text")
+        && bt.has_support(&["background", "backgroundClip"], false)
+        && !bt.skips_serialization("background", Some("backgroundClip"));
+    if clips_to_text
+        && !styles.classnames.is_empty()
+        && color
+            .get("gradient")
+            .is_none_or(crate::style_engine::is_empty)
+    {
+        styles.classnames = styles
+            .classnames
+            .split(' ')
+            .filter(|c| *c != "has-background")
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    style_and_classes(styles)
 }
 
 /// `wp_typography_get_preset_inline_style_value`.
@@ -174,12 +194,49 @@ fn typography_preset_value(value: &Value, property: &str) -> Value {
     }
 }
 
-/// `wp_render_typography_support()`: a custom font size in the saved markup becomes fluid.
+/// `wp_render_typography_support()`: a custom font size in the saved markup becomes fluid; text that fits its
+/// container gets the fit-text directives instead.
 pub fn render_typography_support(
     env: &crate::env::Env<'_>,
     attrs: &Map<String, Value>,
     content: String,
 ) -> String {
+    if attrs
+        .get("fitText")
+        .is_some_and(|v| !crate::style_engine::is_empty(v))
+    {
+        env.with_state(|s| {
+            s.script_modules
+                .insert("@wordpress/block-editor/utils/fit-text-frontend".to_owned())
+        });
+        if content.is_empty() {
+            return content;
+        }
+        let Some(mut editor) = crate::html::TagEditor::first(&content) else {
+            return content;
+        };
+        editor.add_class("has-fit-text");
+        if editor
+            .get_attribute("data-wp-interactive")
+            .is_none_or(|v| v.is_empty() || v == "0")
+        {
+            editor.set_boolean_attribute("data-wp-interactive");
+        }
+        editor.set_attribute(
+            "data-wp-context---core-fit-text",
+            "core/fit-text::{\"fontSize\":\"\"}",
+        );
+        editor.set_attribute(
+            "data-wp-init---core-fit-text",
+            "core/fit-text::callbacks.init",
+        );
+        editor.set_attribute(
+            "data-wp-style--font-size",
+            "core/fit-text::context.fontSize",
+        );
+        // fitText supersedes any other typography features.
+        return editor.finish();
+    }
     let Some(size) = attrs
         .get("style")
         .and_then(|s| s.get("typography"))
@@ -283,6 +340,17 @@ fn typography(bt: &BlockType, attrs: &Map<String, Value>, settings: Option<&Valu
             t.insert(key.into(), v);
         }
     }
+    // 7.2: a text shadow preset (`textShadow` attribute) or a custom one.
+    if has("textShadow") && !skip("textShadow") {
+        let preset = attrs
+            .get("textShadow")
+            .map(|v| format!("var:preset|text-shadow|{}", php_string(v)));
+        let value = match preset {
+            Some(p) => Value::String(p),
+            None => typo("textShadow").unwrap_or(Value::Null),
+        };
+        t.insert("textShadow".into(), value);
+    }
     let mut out = style_and_classes(get_styles(&json!({ "typography": t }), true));
     if has("textAlign")
         && !skip("textAlign")
@@ -295,6 +363,97 @@ fn typography(bt: &BlockType, attrs: &Map<String, Value>, settings: Option<&Valu
         }
     }
     out
+}
+
+/// PHP's string conversion of a scalar attribute in a string.
+fn php_string(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Bool(true) => "1".to_owned(),
+        Value::Bool(false) | Value::Null => String::new(),
+        Value::Number(n) => n.to_string(),
+        _ => "Array".to_owned(),
+    }
+}
+
+/// `wp_render_background_support()`: background image, gradient and (7.2) clip styles on the wrapper.
+pub fn render_background_support(
+    bt: &BlockType,
+    attrs: &Map<String, Value>,
+    content: String,
+) -> String {
+    let image = bt.has_support(&["background", "backgroundImage"], false);
+    let gradient = bt.has_support(&["background", "gradient"], false);
+    let clip = bt.has_support(&["background", "backgroundClip"], false);
+    let Some(background) = style_path(attrs, &["background"]).filter(|v| !v.is_null()) else {
+        return content;
+    };
+    if !image && !gradient && !clip {
+        return content;
+    }
+    let skip_image = !image || bt.skips_serialization("background", Some("backgroundImage"));
+    let skip_gradient = !gradient || bt.skips_serialization("background", Some("gradient"));
+    let skip_clip = !clip || bt.skips_serialization("background", Some("backgroundClip"));
+    if skip_image && skip_gradient && skip_clip {
+        return content;
+    }
+    let get = |key: &str| background.get(key).cloned().unwrap_or(Value::Null);
+    let mut styles = Map::new();
+    if !skip_image {
+        for key in [
+            "backgroundImage",
+            "backgroundSize",
+            "backgroundPosition",
+            "backgroundRepeat",
+            "backgroundAttachment",
+        ] {
+            styles.insert(key.into(), get(key));
+        }
+        if !crate::style_engine::is_empty(&styles["backgroundImage"]) {
+            if styles["backgroundSize"].is_null() {
+                styles.insert("backgroundSize".into(), "cover".into());
+            }
+            if styles["backgroundSize"] == "contain"
+                && crate::style_engine::is_empty(&styles["backgroundPosition"])
+            {
+                styles.insert("backgroundPosition".into(), "50% 50%".into());
+            }
+        }
+    }
+    if !skip_gradient {
+        styles.insert("gradient".into(), get("gradient"));
+    }
+    if !skip_clip {
+        styles.insert("backgroundClip".into(), get("backgroundClip"));
+    }
+    let css = get_styles(
+        &json!({ "background": Value::Object(styles.clone()) }),
+        false,
+    )
+    .css;
+    if css.is_empty() {
+        return content;
+    }
+    let Some(mut editor) = crate::html::TagEditor::first(&content) else {
+        return content;
+    };
+    let style = match editor.get_attribute("style").filter(|s| !s.is_empty()) {
+        Some(existing) if existing.ends_with(';') => format!("{existing}{css}"),
+        Some(existing) => format!("{existing};{css}"),
+        None => css,
+    };
+    editor.set_attribute("style", &style);
+    // A background clipped to the text is not a background of the block (7.2).
+    let has_background = styles
+        .get("backgroundImage")
+        .is_some_and(|v| !crate::style_engine::is_empty(v))
+        || styles
+            .get("gradient")
+            .is_some_and(|v| !crate::style_engine::is_empty(v));
+    if has_background && styles.get("backgroundClip").and_then(Value::as_str) != Some("text") {
+        editor.add_class("has-background");
+    }
+    editor.finish()
 }
 
 fn has_border_feature(bt: &BlockType, feature: &str) -> bool {

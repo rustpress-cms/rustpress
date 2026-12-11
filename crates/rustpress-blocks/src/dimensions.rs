@@ -7,7 +7,8 @@ use crate::html::TagEditor;
 use crate::registry::BlockType;
 use crate::style_engine::get_styles;
 
-fn is_explicit_aspect_ratio(value: Option<&Value>) -> bool {
+/// `wp_is_explicit_aspect_ratio_value()`.
+pub(crate) fn is_explicit_aspect_ratio(value: Option<&Value>) -> bool {
     let text = match value {
         Some(Value::String(s)) => s.trim().to_ascii_lowercase(),
         Some(Value::Number(n)) => n.to_string(),

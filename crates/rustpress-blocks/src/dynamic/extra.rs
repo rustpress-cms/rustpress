@@ -139,11 +139,11 @@ pub(super) async fn categories(bc: &BlockCtx<'_>) -> Result<String> {
     let env = bc.env;
     let site = env.site;
     let block_id = env.with_state(|s| s.unique_prefixed_id("wp-block-categories-"));
-    let taxonomy = bc
-        .attr_str("taxonomy")
-        .filter(|t| !t.is_empty())
-        .unwrap_or("category")
-        .to_owned();
+    let taxonomy = bc.attr_str("taxonomy").unwrap_or("category").to_owned();
+    // 7.2: an unknown taxonomy renders nothing.
+    if !site.types.is_taxonomy(&taxonomy) {
+        return Ok(String::new());
+    }
     let (query_var, singular, label, no_terms) = taxonomy_labels(env, &taxonomy);
     let mut terms = TermsArgs::new(&taxonomy);
     terms.hierarchical = flag(bc, "showHierarchy");
@@ -850,7 +850,10 @@ pub(super) async fn term_name(bc: &BlockCtx<'_>) -> Result<String> {
     } else {
         format!("h{level}")
     };
-    let mut name = term.name.clone();
+    // 7.2: `get_term_field( 'name' )`, so the display filters of `term_name` run.
+    let mut name = esc_html(&rustpress_core::formatting::convert_chars(
+        &site.texturize(&site.term_name(&term)),
+    ));
     if flag(bc, "isLink") {
         name = format!(
             "<a href=\"{}\">{name}</a>",

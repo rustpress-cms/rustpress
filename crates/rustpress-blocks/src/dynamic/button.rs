@@ -59,6 +59,64 @@ fn php_float(text: &str) -> String {
     }
 }
 
+/// The background styles of the block on its first `a` or `button`, with `has-background` for an image or a
+/// gradient; `None` when there are none.
+fn background(bc: &BlockCtx<'_>, content: &str, tag_name: &str) -> Option<String> {
+    let background = bc
+        .attrs
+        .get("style")
+        .and_then(|s| s.get("background"))
+        .filter(|b| b.is_object() || b.is_array())?;
+    let mut styles = serde_json::Map::new();
+    for key in [
+        "backgroundImage",
+        "backgroundSize",
+        "backgroundPosition",
+        "backgroundRepeat",
+        "backgroundAttachment",
+        "gradient",
+    ] {
+        styles.insert(
+            key.into(),
+            background.get(key).cloned().unwrap_or(Value::Null),
+        );
+    }
+    let has_image = !crate::style_engine::is_empty(&styles["backgroundImage"]);
+    if has_image {
+        if styles["backgroundSize"].is_null() {
+            styles.insert("backgroundSize".into(), "cover".into());
+        }
+        if styles["backgroundSize"] == "contain"
+            && crate::style_engine::is_empty(&styles["backgroundPosition"])
+        {
+            styles.insert("backgroundPosition".into(), "50% 50%".into());
+        }
+    }
+    let has_gradient = !crate::style_engine::is_empty(&styles["gradient"]);
+    let css = crate::style_engine::get_styles(
+        &serde_json::json!({ "background": Value::Object(styles) }),
+        false,
+    )
+    .css;
+    if css.is_empty() {
+        return None;
+    }
+    let tag = tags(content, 0)
+        .into_iter()
+        .find(|t| !t.is_closer && t.name == tag_name)?;
+    let mut editor = TagEditor::from_tag(content, tag);
+    let style = match editor.get_attribute("style").filter(|s| !s.is_empty()) {
+        Some(existing) if existing.ends_with(';') => format!("{existing}{css}"),
+        Some(existing) => format!("{existing};{css}"),
+        None => css,
+    };
+    editor.set_attribute("style", &style);
+    if has_image || has_gradient {
+        editor.add_class("has-background");
+    }
+    Some(editor.finish())
+}
+
 /// `render_block_core_button()`.
 pub(super) fn button(bc: &BlockCtx<'_>) -> Result<String> {
     let content = &bc.content;
@@ -92,13 +150,18 @@ pub(super) fn button(bc: &BlockCtx<'_>) -> Result<String> {
         return Ok(String::new());
     }
 
+    // 7.2: the background skips serialization and goes on the link, like the color support.
+    let background_content = background(bc, content, &link.name);
+    let content = background_content.as_ref().unwrap_or(content);
+    let all = tags(content, 0);
+
     let Some(width) = bc
         .attrs
         .get("style")
         .and_then(|s| s.get("dimensions"))
         .and_then(|d| d.get("width"))
         .and_then(Value::as_str)
-        .filter(|w| !w.is_empty() && *w != "0")
+        .filter(|w| !w.is_empty())
     else {
         return Ok(content.clone());
     };

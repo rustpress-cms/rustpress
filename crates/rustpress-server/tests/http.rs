@@ -406,3 +406,51 @@ async fn rest_api_is_served_like_wordpress() {
         assert_eq!(headers[name].to_str().ok(), theirs.header(name), "{name}");
     }
 }
+
+#[tokio::test]
+#[ignore = "needs the reference stack (dev/test.sh runs it)"]
+async fn random_content_requests_answer_like_wordpress() {
+    let app = app().await;
+    // Deterministic answers: search redirects and archives without eligible posts.
+    for path in [
+        "/?s=x&random",
+        "/?s=&random",
+        "/search/foo/?random&x=1",
+        "/random/category/news/?s=foo",
+        "/random/?post_type=attachment",
+        "/random/tag/nope/",
+        "/random/category/news/page/2/",
+    ] {
+        let theirs = fetch(path).unwrap();
+        let (status, headers, _) = get(&app, Method::GET, path).await;
+        assert_eq!(status.as_u16(), theirs.status, "{path}");
+        assert_eq!(
+            headers
+                .get(header::LOCATION)
+                .map(|v| v.to_str().unwrap().to_owned()),
+            theirs.header("location").map(str::to_owned),
+            "{path}"
+        );
+    }
+    // A random pick: the same kind of answer, to a post of the archive.
+    for (path, prefix) in [
+        ("/random/", "http://localhost:8080/"),
+        ("/?random", "http://localhost:8080/"),
+        ("/random/buecher/", "http://localhost:8080/buecher/"),
+        ("/random/kalender/", "http://localhost:8080/termine/"),
+    ] {
+        let theirs = fetch(path).unwrap();
+        let (status, headers, _) = get(&app, Method::GET, path).await;
+        assert_eq!(status.as_u16(), theirs.status, "{path}");
+        assert_eq!(status, StatusCode::FOUND, "{path}");
+        for name in ["x-robots-tag", "cache-control", "x-redirect-by"] {
+            assert_eq!(
+                headers[name].to_str().unwrap(),
+                theirs.header(name).unwrap(),
+                "{path}: {name}"
+            );
+        }
+        let location = headers[header::LOCATION].to_str().unwrap();
+        assert!(location.starts_with(prefix), "{path}: {location}");
+    }
+}

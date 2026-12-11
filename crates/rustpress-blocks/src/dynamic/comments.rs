@@ -593,10 +593,16 @@ pub(super) async fn avatar(bc: &BlockCtx<'_>) -> Result<String> {
         image_classes.push(' ');
         image_classes.push_str(&border.classnames);
     }
-    let image_styles = if border.css.is_empty() {
+    // 7.2: the shadow (serialization skipped on the wrapper) goes to the image after the border.
+    let shadow = crate::style_engine::get_styles(
+        &serde_json::json!({ "shadow": bc.attrs.get("style").and_then(|s| s.get("shadow")).cloned().unwrap_or(Value::Null) }),
+        false,
+    );
+    let image_css = format!("{}{}", border.css, shadow.css);
+    let image_styles = if image_css.is_empty() {
         String::new()
     } else {
-        format!(" style=\"{}\"", esc_attr(&border.css))
+        format!(" style=\"{}\"", esc_attr(&image_css))
     };
 
     if bc.context.get("commentId").is_none() {

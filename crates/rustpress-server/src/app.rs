@@ -959,6 +959,32 @@ async fn page(
     // Physical PHP endpoints (wp-login.php, xmlrpc.php, ...) do not exist here; they get the
     // 404 page rather than a canonical redirect. Only `/index.php` is WordPress' own alias for `/`.
     let php_endpoint = path.ends_with(".php") && path != "/index.php";
+    // `WP::redirect_random_search()` while the main query runs (7.2).
+    if !php_endpoint
+        && init.is_none()
+        && (*method == Method::GET || *method == Method::HEAD)
+        && let Some(location) = site.random_search_redirect(&result)
+    {
+        let mut response = redirect(&location);
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/html; charset=UTF-8"),
+        );
+        let redirected = rustpress_core::native::Redirected {
+            location: &location,
+            status: 301,
+            by: "WordPress",
+        };
+        let plugin_headers = site
+            .plugins
+            .wp_redirect(site, &plugin_request, &redirected)
+            .await?;
+        set_headers(&mut response, sent_headers.iter().chain(&plugin_headers));
+        response
+            .headers_mut()
+            .insert("x-redirect-by", HeaderValue::from_static("WordPress"));
+        return Ok(response);
+    }
     // `template_redirect` of the plugins runs before `redirect_canonical()`.
     if !php_endpoint && let Some(die) = site.plugins.template_redirect_die(site, &result) {
         if result.flags.is_feed {
@@ -1066,6 +1092,39 @@ async fn page(
                 headers.insert(header::ETAG, value);
             }
         }
+        return Ok(response);
+    }
+    // `wp_random_content_redirect()` on `template_redirect` (priority 100): a front end GET or HEAD request for random
+    // content goes to the post `WP::handle_random()` picked.
+    if result.random_pick
+        && !php_endpoint
+        && init.is_none()
+        && (*method == Method::GET || *method == Method::HEAD)
+        && let Some(post) = result.posts.first()
+    {
+        let location = site.permalink(post).await?;
+        let mut response = redirect(&location);
+        *response.status_mut() = StatusCode::FOUND;
+        let headers = response.headers_mut();
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/html; charset=UTF-8"),
+        );
+        no_cache(headers);
+        headers.insert("x-robots-tag", HeaderValue::from_static("noindex, follow"));
+        let redirected = rustpress_core::native::Redirected {
+            location: &location,
+            status: 302,
+            by: "WordPress",
+        };
+        let plugin_headers = site
+            .plugins
+            .wp_redirect(site, &plugin_request, &redirected)
+            .await?;
+        set_headers(&mut response, sent_headers.iter().chain(&plugin_headers));
+        response
+            .headers_mut()
+            .insert("x-redirect-by", HeaderValue::from_static("WordPress"));
         return Ok(response);
     }
     // `pre_handle_404` of a plugin: an empty feed of an archive becomes the 404 page.

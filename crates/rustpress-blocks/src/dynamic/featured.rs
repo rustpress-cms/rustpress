@@ -20,10 +20,24 @@ fn has_class(tag: &Tag, class: &str) -> bool {
 
 /// `round( $point * 100 ) . '%'` pairs of a focal point.
 fn focal_point(bc: &BlockCtx<'_>) -> Option<String> {
-    let point = bc.attrs.get("focalPoint").filter(|p| !p.is_null())?;
-    let part =
-        |key: &str| (point.get(key).and_then(Value::as_f64).unwrap_or(0.0) * 100.0).round() as i64;
-    Some(format!("{}% {}%", part("x"), part("y")))
+    let point = bc.attrs.get("focalPoint").filter(|p| p.is_object())?;
+    // 7.2: both coordinates must be set and numeric.
+    let coordinate = |key: &str| match point.get(key)? {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse::<f64>().ok().filter(|f| f.is_finite()),
+        _ => None,
+    };
+    let (x, y) = (coordinate("x")?, coordinate("y")?);
+    // `round()` gives a float: `-0` stays negative when printed.
+    let part = |v: f64| {
+        let r = (v * 100.0).round();
+        if r == 0.0 && r.is_sign_negative() {
+            "-0".to_owned()
+        } else {
+            format!("{}", r as i64)
+        }
+    };
+    Some(format!("{}% {}%", part(x), part(y)))
 }
 
 /// The featured image of the block's post: its attachment ID.
@@ -40,7 +54,33 @@ async fn thumbnail_id(bc: &BlockCtx<'_>) -> Result<u64> {
 /// needs the oEmbed network and leaves the markup as saved.
 pub(super) async fn cover(bc: &BlockCtx<'_>) -> Result<String> {
     let content = bc.content.clone();
-    if bc.attr_str("backgroundType") != Some("image") || !bc.attr_bool("useFeaturedImage") {
+    let background = bc.attr_str("backgroundType");
+    // 7.2: the view module decides whether a background video may play.
+    if matches!(background, Some("video" | "embed-video")) {
+        bc.env.with_state(|s| {
+            s.script_modules
+                .insert("@wordpress/block-library/cover/view".to_owned())
+        });
+    }
+    if background == Some("embed-video") {
+        return Ok(content);
+    }
+    // An uploaded video background is stopped by the view module for visitors who prefer reduced motion.
+    if background == Some("video") {
+        let video = tags(&content, 0).into_iter().find(|t| {
+            !t.is_closer && t.name == "video" && has_class(t, "wp-block-cover__video-background")
+        });
+        return Ok(match video {
+            Some(tag) => {
+                let mut editor = TagEditor::from_tag(&content, tag);
+                editor.set_attribute("data-wp-interactive", "core/cover");
+                editor.set_attribute("data-wp-init", "callbacks.stopBackgroundVideo");
+                editor.finish()
+            }
+            None => content,
+        });
+    }
+    if background != Some("image") || !bc.attr_bool("useFeaturedImage") {
         return Ok(content);
     }
     let position = focal_point(bc);
@@ -337,9 +377,26 @@ pub(super) async fn footnotes(bc: &BlockCtx<'_>) -> Result<String> {
 /// `render_block_core_video()`: width, height and aspect ratio from the attachment's metadata,
 /// so the browser can reserve the space before the video loads.
 pub(super) async fn video(bc: &BlockCtx<'_>) -> Result<String> {
-    let content = bc.content.clone();
-    if !content.contains("<video") {
+    let mut content = bc.content.clone();
+    // 7.2: `stripos()`, so an upper-case tag counts as well.
+    if !content.to_ascii_lowercase().contains("<video") {
         return Ok(content);
+    }
+    // 7.2: an autoplaying video is stopped by the view module for visitors who prefer reduced motion.
+    if let Some(tag) = tags(&content, 0)
+        .into_iter()
+        .find(|t| !t.is_closer && t.name == "video")
+    {
+        let mut editor = TagEditor::from_tag(&content, tag);
+        if editor.get_attribute("autoplay").is_some() {
+            bc.env.with_state(|s| {
+                s.script_modules
+                    .insert("@wordpress/block-library/video/view".to_owned())
+            });
+            editor.set_attribute("data-wp-interactive", "core/video");
+            editor.set_attribute("data-wp-init", "callbacks.stopAutoplay");
+            content = editor.finish();
+        }
     }
     let Some(id) = bc
         .attrs

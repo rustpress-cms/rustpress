@@ -97,18 +97,20 @@ pub fn prepare_block_data(
     parent_layout: Option<&Value>,
     attrs: &mut Map<String, Value>,
 ) {
-    static MARKUP: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"</?(?-u:\w)+").expect("the pattern is valid"));
-    let Some(css) = attrs
+    let Some(style) = attrs
         .get("style")
-        .and_then(|s| s.get("css"))
-        .and_then(Value::as_str)
-        .filter(|css| !css.trim().is_empty())
-        .map(str::to_owned)
+        .and_then(Value::as_object)
+        .filter(|s| !s.is_empty())
     else {
         return;
     };
-    if !bt.has_support(&["customCSS"], true) || MARKUP.is_match(&css) {
+    if !bt.has_support(&["customCSS"], true) {
+        return;
+    }
+    let queries =
+        crate::states::viewport_media_queries(env.theme.global_settings().get("viewport"), false);
+    let entries = state_entries(style, &bt.name, &queries);
+    if entries.is_empty() {
         return;
     }
     let mut parsed = parsed_block(block, attrs);
@@ -117,20 +119,113 @@ pub fn prepare_block_data(
         map.insert("parentLayout".to_owned(), layout.clone());
     }
     let class = crate::php_json::unique_id_from_values(&parsed, CLASS_PREFIX);
+    let processed = process_state_entries(&entries, &format!(".{class}"));
+    if processed.is_empty() {
+        return;
+    }
     let updated = match attrs.get("className").and_then(Value::as_str) {
         Some(existing) => format!("{existing} {class}"),
         None => class.clone(),
     };
     attrs.insert("className".to_owned(), Value::String(updated));
-    let processed = process_custom_css(&css, &format!(".{class}"));
-    if !processed.is_empty() {
-        env.with_state(|s| {
-            let entry = ("wp-block-custom-css".to_owned(), processed);
-            if !s.inline_styles.contains(&entry) {
-                s.inline_styles.push(entry);
-            }
+    env.with_state(|s| {
+        let entry = ("wp-block-custom-css".to_owned(), processed);
+        if !s.inline_styles.contains(&entry) {
+            s.inline_styles.push(entry);
+        }
+    });
+}
+
+/// `wp_custom_css_has_value()`.
+fn css_value(node: Option<&Value>) -> Option<&str> {
+    node.and_then(|n| n.get("css"))
+        .and_then(Value::as_str)
+        .filter(|css| !css.trim().is_empty())
+}
+
+/// One entry of `wp_get_custom_css_state_entries()`: the CSS, its pseudo-state and its media query.
+struct StateEntry<'a> {
+    css: &'a str,
+    pseudo: Option<&'a str>,
+    media_query: Option<&'a str>,
+}
+
+/// `wp_get_custom_css_state_entries()` (7.2): the CSS of the block, of its pseudo-states and of its viewports.
+fn state_entries<'a>(
+    style: &'a Map<String, Value>,
+    block_name: &str,
+    queries: &'a [(&'static str, String)],
+) -> Vec<StateEntry<'a>> {
+    let pseudo_states = crate::states::block_pseudo_states(block_name);
+    let mut entries = Vec::new();
+    if let Some(css) = style
+        .get("css")
+        .and_then(Value::as_str)
+        .filter(|css| !css.trim().is_empty())
+    {
+        entries.push(StateEntry {
+            css,
+            pseudo: None,
+            media_query: None,
         });
     }
+    for state in pseudo_states {
+        if let Some(css) = css_value(style.get(*state)) {
+            entries.push(StateEntry {
+                css,
+                pseudo: Some(state),
+                media_query: None,
+            });
+        }
+    }
+    for (breakpoint, query) in queries {
+        let Some(breakpoint_style) = style.get(*breakpoint).filter(|v| v.is_object()) else {
+            continue;
+        };
+        if let Some(css) = css_value(Some(breakpoint_style)) {
+            entries.push(StateEntry {
+                css,
+                pseudo: None,
+                media_query: Some(query),
+            });
+        }
+        for state in pseudo_states {
+            if let Some(css) = css_value(breakpoint_style.get(*state)) {
+                entries.push(StateEntry {
+                    css,
+                    pseudo: Some(state),
+                    media_query: Some(query),
+                });
+            }
+        }
+    }
+    entries
+}
+
+/// `wp_process_custom_css_state_entries()`.
+fn process_state_entries(entries: &[StateEntry<'_>], selector: &str) -> String {
+    static MARKUP: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"</?(?-u:\w)+").expect("the pattern is valid"));
+    let mut processed = String::new();
+    for entry in entries {
+        // Validate CSS doesn't contain HTML markup (same validation as global styles REST API).
+        if MARKUP.is_match(entry.css) {
+            continue;
+        }
+        let entry_selector = match entry.pseudo {
+            Some(pseudo) => format!("{selector}{pseudo}"),
+            None => selector.to_owned(),
+        };
+        let css = process_custom_css(entry.css, &entry_selector);
+        if css.is_empty() {
+            continue;
+        }
+        match entry.media_query {
+            Some(query) => processed.push_str(&format!("{query}{{{css}}}")),
+            None => processed.push_str(&css),
+        }
+    }
+    processed
 }
 
 /// `wp_render_custom_css_class_name()`.
@@ -153,6 +248,33 @@ pub fn render_class_name(attrs: &Map<String, Value>, content: String) -> String 
     editor.finish()
 }
 
+/// `wp_strip_custom_css_from_style_array()` (7.2): also the CSS of the pseudo-states and viewports.
+fn strip_style_css(style: &Map<String, Value>) -> Map<String, Value> {
+    let mut style = style.clone();
+    style.shift_remove("css");
+    let nested: Vec<String> = style
+        .iter()
+        .filter(|(key, value)| {
+            (key.starts_with(':') || key.starts_with('@'))
+                && matches!(value, Value::Object(_) | Value::Array(_))
+        })
+        .map(|(key, _)| key.clone())
+        .collect();
+    for key in nested {
+        let stripped = match &style[&key] {
+            Value::Object(map) => strip_style_css(map),
+            Value::Array(list) if list.is_empty() => Map::new(),
+            _ => continue,
+        };
+        if stripped.is_empty() {
+            style.shift_remove(&key);
+        } else {
+            style.insert(key, Value::Object(stripped));
+        }
+    }
+    style
+}
+
 /// `wp_strip_custom_css_from_blocks()`: what a user without `edit_css` saves keeps no `style.css`. The content is not
 /// slashed here.
 pub fn strip_custom_css(content: &str) -> String {
@@ -160,16 +282,17 @@ pub fn strip_custom_css(content: &str) -> String {
     let mut was_at = 0;
     for delimiter in crate::parser::block_delimiters(content) {
         let mut attrs = delimiter.attrs;
-        let Some(style) = attrs
-            .get_mut("style")
-            .and_then(Value::as_object_mut)
-            .filter(|s| s.get("css").is_some_and(|css| !css.is_null()))
-        else {
+        let Some(style) = attrs.get("style").and_then(Value::as_object) else {
             continue;
         };
-        style.shift_remove("css");
-        if style.is_empty() {
+        let stripped = strip_style_css(style);
+        if stripped == *style {
+            continue;
+        }
+        if stripped.is_empty() {
             attrs.shift_remove("style");
+        } else {
+            attrs.insert("style".to_owned(), Value::Object(stripped));
         }
         let token = &content[delimiter.start..delimiter.start + delimiter.len];
         let (Some(open), Some(close)) = (token.find('{'), token.rfind('}')) else {
@@ -222,5 +345,24 @@ mod tests {
             "<!-- wp:paragraph {\"style\":{\"color\":{\"text\":\"red\"}},\"a\":1} /-->"
         );
         assert_eq!(strip_custom_css("<p>plain</p>"), "<p>plain</p>");
+        // Expected values from `wp_strip_custom_css_from_blocks()` of WordPress 7.2 (unslashed).
+        assert_eq!(
+            strip_custom_css(
+                "<!-- wp:button {\"style\":{\":hover\":{\"css\":\"color:red\"},\"color\":{\"text\":\"red\"}}} /-->"
+            ),
+            "<!-- wp:button {\"style\":{\"color\":{\"text\":\"red\"}}} /-->"
+        );
+        assert_eq!(
+            strip_custom_css(
+                "<!-- wp:button {\"style\":{\"@mobile\":{\"css\":\"a\",\"x\":{\"css\":\"b\"},\":hover\":{\"css\":\"c\",\"color\":{\"text\":\"red\"}}}}} /-->"
+            ),
+            "<!-- wp:button {\"style\":{\"@mobile\":{\"x\":{\"css\":\"b\"},\":hover\":{\"color\":{\"text\":\"red\"}}}}} /-->"
+        );
+        assert_eq!(
+            strip_custom_css(
+                "<!-- wp:paragraph {\"style\":{\"css\":null,\"@tablet\":[]}} --><p>a</p><!-- /wp:paragraph -->"
+            ),
+            "<!-- wp:paragraph --><p>a</p><!-- /wp:paragraph -->"
+        );
     }
 }

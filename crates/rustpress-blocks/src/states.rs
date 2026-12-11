@@ -37,7 +37,7 @@ const ELEMENTS: [(&str, &str); 13] = [
 ];
 
 /// `WP_Theme_JSON::VALID_BLOCK_PSEUDO_SELECTORS`.
-fn block_pseudo_states(block_name: &str) -> &'static [&'static str] {
+pub(crate) fn block_pseudo_states(block_name: &str) -> &'static [&'static str] {
     match block_name {
         "core/button" | "core/navigation-link" => {
             &[":hover", ":focus", ":focus-visible", ":active"]
@@ -211,10 +211,15 @@ fn normalize_preset_vars(value: &Value) -> Value {
                 .collect(),
         ),
         Value::Array(list) => Value::Array(list.iter().map(normalize_preset_vars).collect()),
-        Value::String(text) if text.starts_with("var:preset|") => Value::String(format!(
-            "var(--wp--{})",
-            text["var:".len()..].replace('|', "--")
-        )),
+        Value::String(text) if text.starts_with("var:preset|") => {
+            let mut parts: Vec<String> =
+                text["var:".len()..].split('|').map(str::to_owned).collect();
+            // 7.2: the slug is kebab-cased like the custom property of the preset.
+            if parts.len() == 3 {
+                parts[2] = crate::style_engine::to_kebab_case(&parts[2]);
+            }
+            Value::String(format!("var(--wp--{})", parts.join("--")))
+        }
         other => other.clone(),
     }
 }
@@ -247,8 +252,69 @@ fn split_selector_list(selector: &str) -> Vec<String> {
     selectors
 }
 
+/// `wp_get_state_selector_ancestor()` (7.2): the ancestor part of a selector that starts with the class of
+/// another block (`.wp-block-buttons .wp-block-button__link`), kept in front of the instance class.
+fn selector_ancestor<'a>(selector: &'a str, block_name: Option<&str>) -> &'a str {
+    static LEADING_BLOCK: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^\.(wp-block-[-_a-zA-Z0-9]+)").expect("the pattern is valid")
+    });
+    let Some(block_name) = block_name.filter(|n| !n.is_empty()) else {
+        return "";
+    };
+    let Some(leading) = LEADING_BLOCK.captures(selector) else {
+        return "";
+    };
+    let default_class = format!(
+        "wp-block-{}",
+        block_name
+            .strip_prefix("core/")
+            .unwrap_or(block_name)
+            .replace('/', "-")
+    );
+    if leading[1] == default_class {
+        return "";
+    }
+    const COMBINATORS: &[u8] = b" \t\n\r\x0c>+~";
+    let bytes = selector.as_bytes();
+    let mut ancestor_length = 0;
+    let mut next_compound = Vec::new();
+    let mut depth = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c == b'(' || c == b'[' {
+            depth += 1;
+        } else if (c == b')' || c == b']') && depth > 0 {
+            depth -= 1;
+        } else if depth == 0 && COMBINATORS.contains(&c) {
+            if ancestor_length != 0 {
+                break;
+            }
+            ancestor_length = i + bytes[i..]
+                .iter()
+                .take_while(|b| COMBINATORS.contains(b))
+                .count();
+            i = ancestor_length;
+            continue;
+        } else if depth == 0 && ancestor_length != 0 {
+            next_compound.push(c);
+        }
+        i += 1;
+    }
+    let next_compound = String::from_utf8_lossy(&next_compound);
+    if next_compound.is_empty() || next_compound.contains(".wp-block-") {
+        return "";
+    }
+    &selector[..ancestor_length]
+}
+
 /// `wp_build_state_selector()`.
-fn build_state_selector(base: &str, block_selector: Option<&str>, state: &str) -> String {
+fn build_state_selector(
+    base: &str,
+    block_selector: Option<&str>,
+    state: &str,
+    block_name: Option<&str>,
+) -> String {
     static LEADING: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^([.#]?[-_a-zA-Z0-9]+|\[[^\]]+\])").expect("the pattern is valid")
     });
@@ -259,9 +325,13 @@ fn build_state_selector(base: &str, block_selector: Option<&str>, state: &str) -
         .iter()
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
-        .map(|selector| match LEADING.find(selector) {
-            Some(leading) => format!("{base}{}{state}", &selector[leading.end()..]),
-            None => format!("{base}{state}"),
+        .map(|selector| {
+            let ancestor = selector_ancestor(selector, block_name);
+            let selector = &selector[ancestor.len()..];
+            match LEADING.find(selector) {
+                Some(leading) => format!("{ancestor}{base}{}{state}", &selector[leading.end()..]),
+                None => format!("{ancestor}{base}{state}"),
+            }
         })
         .collect();
     if scoped.is_empty() {
@@ -341,6 +411,117 @@ struct Rule {
     rules_group: Option<String>,
 }
 
+/// PHP's `empty()` of a JSON value.
+fn php_empty(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(b)) => !b,
+        Some(Value::Number(n)) => n.as_f64() == Some(0.0),
+        Some(Value::String(s)) => s.is_empty() || s == "0",
+        Some(Value::Array(a)) => a.is_empty(),
+        Some(Value::Object(o)) => o.is_empty(),
+    }
+}
+
+/// `$style[ $a ][ $b ] ?? null`.
+fn nested<'a>(style: &'a Value, a: &str, b: &str) -> Option<&'a Value> {
+    style.get(a).and_then(|v| v.get(b))
+}
+
+/// `wp_merge_state_style_objects()`.
+fn merge_style_objects(target: &Value, source: &Value) -> Value {
+    let mut merged = target.as_object().cloned().unwrap_or_default();
+    if let Some(source) = source.as_object() {
+        for (key, value) in source {
+            let next = match merged.get(key) {
+                Some(existing @ Value::Object(_)) if value.is_object() => {
+                    merge_style_objects(existing, value)
+                }
+                _ => value.clone(),
+            };
+            merged.insert(key.clone(), next);
+        }
+    }
+    Value::Object(merged)
+}
+
+/// `wp_state_paints_own_background()`.
+fn paints_own_background(style: &Value) -> bool {
+    !php_empty(nested(style, "background", "gradient"))
+        || !php_empty(nested(style, "background", "backgroundImage"))
+        || !php_empty(nested(style, "color", "gradient"))
+}
+
+/// The `backgroundClip` of a state when it is one of `WP_Style_Engine::VALID_BACKGROUND_CLIP_VALUES`.
+fn valid_background_clip(style: &Value) -> &str {
+    nested(style, "background", "backgroundClip")
+        .and_then(Value::as_str)
+        .filter(|c| matches!(*c, "border-box" | "padding-box" | "content-box" | "text"))
+        .unwrap_or_default()
+}
+
+/// `wp_get_state_text_clip_escape()`.
+fn text_clip_escape(style: &Value, base_clip: &str) -> Option<(String, String)> {
+    let clip = valid_background_clip(style);
+    if clip.is_empty() || clip == "text" || base_clip != "text" || paints_own_background(style) {
+        return None;
+    }
+    Some(("background-image".to_owned(), "unset".to_owned()))
+}
+
+/// `wp_get_state_text_fill_reset()`.
+fn text_fill_reset(style: &Value) -> Option<(String, String)> {
+    if !valid_background_clip(style).is_empty()
+        || php_empty(nested(style, "color", "text"))
+        || paints_own_background(style)
+    {
+        return None;
+    }
+    Some((
+        "-webkit-text-fill-color".to_owned(),
+        "currentColor".to_owned(),
+    ))
+}
+
+/// `wp_get_state_style_with_fallback_dimension_styles()`.
+fn with_fallback_dimension_styles(style: &Value) -> Value {
+    let Some(dimensions) = style
+        .get("dimensions")
+        .and_then(Value::as_object)
+        .filter(|d| !d.is_empty())
+    else {
+        return style.clone();
+    };
+    let has_length = |key: &str| match dimensions.get(key) {
+        Some(Value::String(s)) => !s.trim().is_empty(),
+        Some(Value::Number(_)) => true,
+        _ => false,
+    };
+    let fallback: &[(&str, &str)] =
+        if crate::dimensions::is_explicit_aspect_ratio(dimensions.get("aspectRatio")) {
+            &[("minHeight", "unset"), ("height", "unset")]
+        } else if has_length("minHeight") || has_length("height") {
+            &[("aspectRatio", "unset")]
+        } else {
+            return style.clone();
+        };
+    let mut style = style.clone();
+    if let Some(map) = style.get_mut("dimensions").and_then(Value::as_object_mut) {
+        for (key, value) in fallback {
+            map.insert((*key).to_owned(), json!(value));
+        }
+    }
+    style
+}
+
+/// Sets a declaration like a PHP array key: in place when it is there, at the end otherwise.
+fn set_declaration(declarations: &mut Declarations, (property, value): (String, String)) {
+    match declarations.iter_mut().find(|(p, _)| *p == property) {
+        Some(slot) => slot.1 = value,
+        None => declarations.push((property, value)),
+    }
+}
+
 /// `wp_add_block_state_style_rule()`.
 fn add_rule(
     rules: &mut Vec<Rule>,
@@ -348,10 +529,12 @@ fn add_rule(
     selector: Option<&str>,
     style: &Value,
     rules_group: Option<&str>,
+    base_style: Option<&Value>,
 ) {
     if !style.as_object().is_some_and(|s| !s.is_empty()) {
         return;
     }
+    let style = &with_fallback_dimension_styles(style);
     let mut prepared = style.clone();
     if let Some(map) = prepared.as_object_mut() {
         // Layout is processed by `wp_render_layout_support_flag()`.
@@ -365,12 +548,21 @@ fn add_rule(
         .and_then(Value::as_str)
         .filter(|a| !a.trim().is_empty())
     {
-        match declarations
-            .iter_mut()
-            .find(|(property, _)| property == "text-align")
+        set_declaration(
+            &mut declarations,
+            ("text-align".to_owned(), align.to_owned()),
+        );
+    }
+    // Only block states pass a base; element states match the editor and skip it.
+    if let Some(base) = base_style {
+        let base_clip = nested(base, "background", "backgroundClip")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        for declaration in [text_clip_escape(style, base_clip), text_fill_reset(style)]
+            .into_iter()
+            .flatten()
         {
-            Some(slot) => slot.1 = align.to_owned(),
-            None => declarations.push(("text-align".to_owned(), align.to_owned())),
+            set_declaration(&mut declarations, declaration);
         }
     }
     if declarations.is_empty() {
@@ -391,9 +583,20 @@ fn add_state_rules(
     state_style: &Map<String, Value>,
     bt: &BlockType,
     rules_group: Option<&str>,
+    base_style: Option<&Value>,
 ) {
+    // Only a block that supports the clip can sit under a text clip to escape.
+    let base_style =
+        base_style.filter(|_| bt.has_support(&["background", "backgroundClip"], false));
     for (selector, style) in style_groups(state_style, &bt.selectors) {
-        add_rule(rules, state, selector.as_deref(), &style, rules_group);
+        add_rule(
+            rules,
+            state,
+            selector.as_deref(),
+            &style,
+            rules_group,
+            base_style,
+        );
     }
 }
 
@@ -517,9 +720,24 @@ fn state_rules(
 ) -> Vec<Rule> {
     let pseudo_states = block_pseudo_states(&bt.name);
     let mut rules = Vec::new();
+    // `wp_get_root_state_style()` of the block's own style: the base the states are drawn over (7.2).
+    let default_root = Value::Object(
+        style
+            .iter()
+            .filter(|(key, _)| *key != "elements" && !pseudo_states.contains(&key.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+    );
     for state in pseudo_states {
         if let Some(state_style) = state_map(style.get(*state)) {
-            add_state_rules(&mut rules, state, state_style, bt, None);
+            add_state_rules(
+                &mut rules,
+                state,
+                state_style,
+                bt,
+                None,
+                Some(&default_root),
+            );
         }
     }
     for (breakpoint, query) in queries {
@@ -532,7 +750,7 @@ fn state_rules(
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         if !root.is_empty() {
-            add_state_rules(&mut rules, "", &root, bt, Some(query));
+            add_state_rules(&mut rules, "", &root, bt, Some(query), Some(&default_root));
         }
         if let Some(elements) = state_map(viewport.get("elements")) {
             let root_selector = block_root_selector(bt);
@@ -555,6 +773,7 @@ fn state_rules(
                     Some(&selector),
                     &Value::Object(root_style),
                     Some(query),
+                    None,
                 );
                 for state in states {
                     if let Some(state_style) = state_map(element_style.get(*state)) {
@@ -564,14 +783,16 @@ fn state_rules(
                             Some(&selector),
                             &Value::Object(state_style.clone()),
                             Some(query),
+                            None,
                         );
                     }
                 }
             }
         }
+        let base = merge_style_objects(&default_root, &Value::Object(root));
         for state in pseudo_states {
             if let Some(state_style) = state_map(viewport.get(*state)) {
-                add_state_rules(&mut rules, state, state_style, bt, Some(query));
+                add_state_rules(&mut rules, state, state_style, bt, Some(query), Some(&base));
             }
         }
     }
@@ -599,8 +820,12 @@ pub fn render_states_support(
     let class = unique_class(&bt.name, &rules);
     env.with_state(|s| {
         for rule in &rules {
-            let selector =
-                build_state_selector(&format!(".{class}"), rule.selector.as_deref(), &rule.state);
+            let selector = build_state_selector(
+                &format!(".{class}"),
+                rule.selector.as_deref(),
+                &rule.state,
+                Some(&bt.name),
+            );
             let important: Declarations = with_background_resets(&rule.declarations)
                 .into_iter()
                 .map(|(p, v)| (p, format!("{v} !important")))
@@ -657,23 +882,49 @@ mod tests {
 
     #[test]
     fn selectors_are_scoped_to_the_class_of_the_state() {
-        assert_eq!(build_state_selector(".c", None, ":hover"), ".c:hover");
-        assert_eq!(
-            build_state_selector(
-                ".c",
+        // Expected values from `wp_build_state_selector()` of WordPress 7.2.
+        let cases = [
+            (None, ":hover", "core/button", ".c:hover"),
+            (
                 Some(".wp-block-button .wp-block-button__link"),
-                ":hover"
+                ":hover",
+                "core/button",
+                ".c .wp-block-button__link:hover",
             ),
-            ".c .wp-block-button__link:hover"
-        );
-        assert_eq!(
-            build_state_selector(".c", Some(".a, .b:is(.x,.y)"), ""),
-            ".c, .c:is(.x,.y)"
-        );
-        assert_eq!(
-            build_state_selector(".c", Some(":root .a"), ":hover"),
-            ".c:hover"
-        );
+            (
+                Some(".wp-block-buttons a"),
+                ":hover",
+                "core/button",
+                ".wp-block-buttons .c:hover",
+            ),
+            (
+                Some(".wp-block-group > p.x"),
+                "",
+                "core/paragraph",
+                ".wp-block-group > .c.x",
+            ),
+            (
+                Some(".wp-block-group>[data-x=\"a b\"] .y"),
+                ":focus",
+                "core/paragraph",
+                ".c>[data-x=\"a b\"] .y:focus",
+            ),
+            (
+                Some(".wp-block-a .b, .wp-block-c .wp-block-d"),
+                "",
+                "core/x",
+                ".wp-block-a .c, .c .wp-block-d",
+            ),
+            (Some(".a, .b:is(.x,.y)"), "", "core/x", ".c, .c:is(.x,.y)"),
+            (Some(":root .a"), ":hover", "core/button", ".c:hover"),
+        ];
+        for (selector, state, block, expected) in cases {
+            assert_eq!(
+                build_state_selector(".c", selector, state, Some(block)),
+                expected,
+                "{selector:?}"
+            );
+        }
     }
 
     #[test]
@@ -681,6 +932,10 @@ mod tests {
         assert_eq!(
             normalize_preset_vars(&json!({"color": {"text": "var:preset|color|contrast"}})),
             json!({"color": {"text": "var(--wp--preset--color--contrast)"}})
+        );
+        assert_eq!(
+            normalize_preset_vars(&json!("var:preset|font-size|3xl")),
+            json!("var(--wp--preset--font-size--3-xl)")
         );
     }
 

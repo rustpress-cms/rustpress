@@ -317,6 +317,8 @@ async fn published_pages(bc: &BlockCtx<'_>) -> Result<Vec<Post>> {
 }
 
 pub(super) async fn navigation(bc: &BlockCtx<'_>) -> Result<String> {
+    // 7.2: the memo of submenus starts afresh for every navigation block.
+    bc.env.with_state(|s| s.nav_has_submenus = false);
     let blocks = inner_blocks(bc).await?;
     if tree_has_block(&blocks, "core/navigation") {
         return Ok(String::new());
@@ -357,6 +359,10 @@ pub(super) async fn navigation(bc: &BlockCtx<'_>) -> Result<String> {
             )
         {
             markup = format!("<li class=\"wp-block-navigation-item\">{markup}</li>");
+        }
+        // 7.2: a block that renders nothing (hidden) does not close the open list.
+        if markup.is_empty() {
+            continue;
         }
         let is_list_item = tags(&markup, 0)
             .iter()
