@@ -278,7 +278,7 @@ pub async fn upload_php(ctx: &Ctx<'_>) -> AdminResponse {
         if ctx.can("upload_files") {
             h.push_str(&format!("\t\t\t\t\t<a href=\"{}\" class=\"page-title-action aria-button-if-js\">{}</a>\n\t\t\t", esc_url(&ctx.admin_url("media-new.php")), tr("Add Media File")));
         }
-        h.push_str(&format!("\n\t\t<hr class=\"wp-header-end\">\n\n\t\t<div class=\"notice error hide-if-js\"><p>{}</p></div>\t</div>\n\t", sprintf(&tr("The grid view for the Media Library requires JavaScript. <a href=\"%s\">Switch to the list view</a>."), &["upload.php?mode=list"])));
+        h.push_str(&format!("\n\t\t<hr class=\"wp-header-end\">\n\n\t\t{}<div class=\"notice error hide-if-js\"><p>{}</p></div>\t</div>\n\t", notice(ctx).trim_end_matches('\n'), sprintf(&tr("The grid view for the Media Library requires JavaScript. <a href=\"%s\">Switch to the list view</a>."), &["upload.php?mode=list"])));
         let screen = Screen {
             file: "upload.php".into(),
             parent_file: "upload.php".into(),
@@ -606,7 +606,7 @@ async fn list_mode(ctx: &Ctx<'_>, title: String) -> AdminResponse {
         grid = tr("Grid view"),
         by_type = tr("Filter by type"),
         by_date = tr("Filter by date"),
-        filter_btn = tr("Filter"),
+        filter_btn = ctx.site().trx("Filter", "verb"),
         search_label = tr("Search Media"),
         search = esc_attr(&search),
     ));
@@ -711,7 +711,8 @@ fn notice(ctx: &Ctx<'_>) -> String {
     if message.is_empty() {
         return String::new();
     }
-    format!("<div id=\"message\" class=\"updated notice is-dismissible\"><p>{message}</p></div>\n")
+    // `wp_admin_notice()` with the class `updated`.
+    super::notices::notice(&message, "", true, "message", &["updated"], true)
 }
 
 async fn row(ctx: &Ctx<'_>, post: &Post, detached: bool) -> String {

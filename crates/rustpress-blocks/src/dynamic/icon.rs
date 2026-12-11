@@ -38,12 +38,73 @@ fn icon_file(includes: &std::path::Path, name: &str) -> Option<(std::path::PathB
     ))
 }
 
-/// `wp_get_icon()` without a size.
-fn get_icon(svg: &str, class: &str, label: &str) -> Option<String> {
+/// `wp_is_valid_icon_name()`: `collection/icon-name`.
+pub fn is_valid_icon_name(name: &str) -> bool {
+    let part = |p: &str| {
+        !p.is_empty()
+            && p.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+            && p.bytes()
+                .next()
+                .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            && p.bytes()
+                .last()
+                .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    };
+    matches!(name.split_once('/'), Some((collection, icon)) if part(collection) && part(icon))
+}
+
+/// `WP_Icons_Registry::get_admin_icon_name_for_dashicon()`: the `core-admin` icon of the manifest that replaces a
+/// Dashicon.
+pub fn admin_icon_name_for_dashicon(includes: &std::path::Path, dashicon: &str) -> Option<String> {
+    let manifest =
+        rustpress_core::files::read(&includes.join("assets").join("icon-library-manifest.php"))?;
+    let needle = format!("'{dashicon}'");
+    let mut found = None;
+    for entry in manifest.split("\n\t'").skip(1) {
+        let Some((name, body)) = entry.split_once("'") else {
+            continue;
+        };
+        let body = body.split("\n\t),").next().unwrap_or(body);
+        let Some(dashicons) = body.split("'dashicons'").nth(1) else {
+            continue;
+        };
+        let dashicons = &dashicons[..dashicons.find(')').unwrap_or(dashicons.len())];
+        let collections = body.split("'collections'").nth(1).unwrap_or_default();
+        let collections = &collections[..collections.find(')').unwrap_or(collections.len())];
+        if collections.contains("'core-admin'") && dashicons.contains(&needle) {
+            // A later entry replaces an earlier one, as in the PHP array.
+            found = Some(format!("core-admin/{name}"));
+        }
+    }
+    found.filter(|name| icon_file(includes, name).is_some())
+}
+
+/// `wp_get_icon( $name, array( 'size' => $size, 'class' => $class, 'label' => $label ) )` for the icons of the core
+/// manifest (core icons are not sanitized); empty when the icon is not registered.
+pub fn wp_get_icon(
+    includes: &std::path::Path,
+    name: &str,
+    size: Option<u32>,
+    class: &str,
+    label: &str,
+) -> String {
+    icon_file(includes, name)
+        .and_then(|(file, _)| rustpress_core::files::read(&file))
+        .and_then(|svg| get_icon(&svg, size, class, label))
+        .unwrap_or_default()
+}
+
+/// `wp_get_icon()`: the size (width and height), the classes and the accessible label.
+fn get_icon(svg: &str, size: Option<u32>, class: &str, label: &str) -> Option<String> {
     let tag = tags(svg, 0)
         .into_iter()
         .find(|t| !t.is_closer && t.name == "svg")?;
     let mut editor = TagEditor::from_tag(svg, tag);
+    if let Some(size) = size {
+        editor.set_attribute("width", &size.to_string());
+        editor.set_attribute("height", &size.to_string());
+    }
     for name in class.split_ascii_whitespace() {
         editor.add_class(name);
     }
@@ -177,7 +238,7 @@ pub(super) fn icon(bc: &BlockCtx<'_>) -> Result<String> {
         return Ok(String::new());
     };
     let label = string_attr(bc, "ariaLabel").unwrap_or_default();
-    let Some(mut svg) = get_icon(&raw, &styles.classnames, label) else {
+    let Some(mut svg) = get_icon(&raw, None, &styles.classnames, label) else {
         return Ok(String::new());
     };
 

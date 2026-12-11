@@ -174,7 +174,7 @@ impl LoginEnv<'_> {
                 &[],
             ));
         }
-        page.push_str(&self.footer_scripts_after(head_scripts, footer_scripts));
+        page.push_str(&self.footer_scripts_after(request, head_scripts, footer_scripts));
         page.push_str("\t</body>\n\t</html>\n\t");
         response.body = page;
         response
@@ -608,7 +608,7 @@ impl LoginEnv<'_> {
                     false,
                 );
                 page.push_str(&self.footer_for(request, false));
-                page.push_str(&self.footer_scripts(&[]));
+                page.push_str(&self.footer_scripts(request, &[]));
                 page.push_str("\t</body>\n\t</html>\n\t");
                 let mut response = response;
                 response.body = page;
@@ -960,7 +960,7 @@ impl LoginEnv<'_> {
             false,
         );
         page.push_str(&self.footer_for(request, false));
-        page.push_str(&self.footer_scripts(&[]));
+        page.push_str(&self.footer_scripts(request, &[]));
         page.push_str("\t</body>\n\t</html>\n\t");
         let mut response = response;
         response.body = page;

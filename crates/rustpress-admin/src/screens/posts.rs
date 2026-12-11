@@ -402,13 +402,17 @@ fn result_notice(ctx: &Ctx<'_>, info: &TypeInfo) -> String {
         };
         let mut message =
             rustpress_core::i18n::sprintf(&site.trn(singular, plural, n), &[&number(n)]);
-        if let Some(ids) = ctx.request.get("ids").filter(|i| !i.is_empty()) {
+        if let Some(ids) = ctx.request.get("ids") {
+            // `preg_replace( '/[^0-9,]/', '', $_REQUEST['ids'] )` in a relative address.
+            let ids: String = ids
+                .chars()
+                .filter(|c| c.is_ascii_digit() || *c == ',')
+                .collect();
+            // `add_query_arg()` in `wp_nonce_url()` rebuilds the query with `urlencode()`: `3,4` becomes `3%2C4`.
             let url = format!(
-                "{}&_wpnonce={}",
-                ctx.admin_url(&format!(
-                    "edit.php?doaction=undo&action=untrash&ids={}",
-                    rustpress_core::canonical::php_urlencode(ids)
-                )),
+                "edit.php?post_type={}&doaction=undo&action=untrash&ids={}&_wpnonce={}",
+                info.name,
+                rustpress_core::canonical::php_urlencode(&ids),
                 ctx.create_nonce("bulk-posts")
             );
             message.push_str(&format!(
@@ -454,18 +458,10 @@ fn result_notice(ctx: &Ctx<'_>, info: &TypeInfo) -> String {
     if messages.is_empty() {
         return String::new();
     }
-    notices::notice(
-        &messages.join(" "),
-        "success",
-        true,
-        "message",
-        &["updated"],
-        true,
-    )
-    .replace(
-        "<div id=\"message\" class=\"notice notice-success is-dismissible updated\">",
-        "<div id=\"message\" class=\"updated notice notice-success is-dismissible\">",
-    )
+    // `wp_admin_notice()` prints no line end of its own.
+    notices::notice(&messages.join(" "), "", true, "message", &["updated"], true)
+        .trim_end_matches('\n')
+        .to_owned()
 }
 
 /// Handles a bulk action (and `doaction=undo`); returns the redirect.
@@ -1353,7 +1349,7 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
         if !filters.is_empty() {
             out.push_str(&filters);
             out.push_str(&submit_button(
-                &tr("Filter"),
+                &ctx.site().trx("Filter", "verb"),
                 "compact",
                 "filter_action",
                 "post-query-submit",
@@ -1538,6 +1534,8 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
     };
     let mut assets = Assets {
         scripts: vec!["inline-edit-post".into(), "heartbeat".into()],
+        // `wp_prefetch_admin_assets()`: the user may edit posts of the type (checked above).
+        prefetch_editor: super::block_editor::uses_block_editor_for_post_type(ctx, &info.name),
         ..Default::default()
     };
     if info.name == "wp_block" {

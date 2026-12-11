@@ -46,6 +46,17 @@ pub struct BarContext {
     pub command_palette: bool,
     /// `get_site_icon_url()` for 32 and 64 pixels.
     pub site_icon: Option<(String, String)>,
+    /// `wp-includes` of the WordPress files, for the icons of the toolbar.
+    pub includes: std::path::PathBuf,
+}
+
+/// `_wp_admin_bar_icon()` (WordPress 7.2): an icon of the toolbar as inline SVG.
+fn ab_icon(includes: &std::path::Path, name: &str) -> String {
+    let icon = rustpress_blocks::dynamic::icon::wp_get_icon(includes, name, Some(24), "", "");
+    if icon.is_empty() {
+        return String::new();
+    }
+    format!("<span class=\"ab-icon svg-icon\" aria-hidden=\"true\">{icon}</span>")
 }
 
 /// The custom post types of the "New" menu (`show_in_admin_bar`) with `labels->name_admin_bar`, in the order of their
@@ -128,7 +139,11 @@ fn comments_off_everywhere(site: &Site, user: &CurrentUser) -> bool {
 /// `wp_admin_bar_wp_menu()`: the logo and its menu. With the RustPress branding (`rustpress_core::brand`) it shows
 /// the logo of RustPress, and its links lead to RustPress (its site, repository, documentation and issues) instead of
 /// the pages about WordPress and wordpress.org.
-fn logo_menu(tr: &dyn Fn(&str) -> String, admin: &dyn Fn(&str) -> String) -> String {
+fn logo_menu(
+    tr: &dyn Fn(&str) -> String,
+    admin: &dyn Fn(&str) -> String,
+    includes: &std::path::Path,
+) -> String {
     if rustpress_core::brand::active() {
         return branded_logo_menu(tr);
     }
@@ -192,7 +207,8 @@ fn logo_menu(tr: &dyn Fn(&str) -> String, admin: &dyn Fn(&str) -> String) -> Str
             link(
                 &admin("about.php"),
                 &format!(
-                    "<span class=\"ab-icon\" aria-hidden=\"true\"></span><span class=\"screen-reader-text\">{about}</span>"
+                    "{}<span class=\"screen-reader-text\">{about}</span>",
+                    ab_icon(includes, "core-admin/wordpress")
                 ),
                 true
             ),
@@ -283,13 +299,48 @@ fn brand_style() -> String {
     }
 }
 
-/// `wp_admin_bar_my_account_menu()`: the login follows the display name when the two differ.
-fn username_span(user: &CurrentUser) -> String {
-    if user.display_name == user.login {
-        String::new()
+/// The display name of the toolbar, or the login when it is empty (WordPress 7.2).
+fn display_name(user: &CurrentUser) -> String {
+    if user.display_name.is_empty() {
+        user.login.clone()
     } else {
-        format!("<span class='username'>{}</span>", esc_html(&user.login))
+        user.display_name.clone()
     }
+}
+
+/// `wp_admin_bar_my_account_menu()` and `wp_admin_bar_my_account_item()` of WordPress 7.2: the title of the account
+/// item (the display name and the avatar) and the item with the greeting, where the login is hidden when it is the
+/// display name.
+fn my_account(site: &Site, user: &CurrentUser, admin: &dyn Fn(&str) -> String) -> (String, String) {
+    let name = display_name(user);
+    let title = format!(
+        "<span class=\"display-name user-display-name\">{}</span>{}",
+        esc_html(&name),
+        avatar(site, &user.email, 28)
+    );
+    let howdy = rustpress_core::i18n::sprintf(
+        &site.tr("Howdy, %s"),
+        &[&format!(
+            "<span class='user-display-name'>{}</span>",
+            esc_html(&name)
+        )],
+    );
+    let hidden = if name == user.login { " hidden" } else { "" };
+    let info = item(
+        "user-info",
+        "",
+        &link(
+            &admin("profile.php"),
+            &format!(
+                "{}<span class='display-name howdy'>{howdy}</span><span class='username'{hidden}>{}</span><span class='display-name edit-profile'>{}</span>",
+                avatar(site, &user.email, 64),
+                esc_html(&user.login),
+                site.tr("Edit Profile")
+            ),
+            false,
+        ),
+    );
+    (title, info)
 }
 
 pub fn render_admin(site: &Site, user: &CurrentUser, ctx: &BarContext) -> String {
@@ -299,10 +350,22 @@ pub fn render_admin(site: &Site, user: &CurrentUser, ctx: &BarContext) -> String
     let blog_name = site.options.string("blogname", "");
 
     let mut top: Vec<String> = Vec::new();
-    top.push(item("menu-toggle", "", &link("#", &format!("<span class=\"ab-icon\" aria-hidden=\"true\"></span><span class=\"screen-reader-text\">{}</span>", tr("Menu")), false)));
+    top.push(item(
+        "menu-toggle",
+        "",
+        &link(
+            "#",
+            &format!(
+                "{}<span class=\"screen-reader-text\">{}</span>",
+                ab_icon(&ctx.includes, "core-admin/menu"),
+                tr("Menu")
+            ),
+            false,
+        ),
+    ));
 
     // WordPress logo
-    top.push(logo_menu(&tr, &admin));
+    top.push(logo_menu(&tr, &admin, &ctx.includes));
 
     // Site name
     let site_title = if blog_name.is_empty() {
@@ -321,7 +384,11 @@ pub fn render_admin(site: &Site, user: &CurrentUser, ctx: &BarContext) -> String
         name_class,
         &format!(
             "{}<div class=\"ab-sub-wrapper\">{}</div>",
-            link(&esc_url(&site.home_url("/")), &name_title, true),
+            link(
+                &esc_url(&site.home_url("/")),
+                &format!("{}{name_title}", ab_icon(&ctx.includes, "core-admin/home")),
+                true
+            ),
             submenu(&site_title, "site-name-default", "ab-submenu", &visit)
         ),
     ));
@@ -343,7 +410,7 @@ pub fn render_admin(site: &Site, user: &CurrentUser, ctx: &BarContext) -> String
         top.push(item(
             "updates",
             "",
-            &link(&admin("update-core.php"), &format!("<span class=\"ab-icon\" aria-hidden=\"true\"></span><span class=\"ab-label\" aria-hidden=\"true\">{}</span><span class=\"screen-reader-text updates-available-text\">{text}</span>", number(ctx.updates)), false),
+            &link(&admin("update-core.php"), &format!("{}<span class=\"ab-label\" aria-hidden=\"true\">{}</span><span class=\"screen-reader-text updates-available-text\">{text}</span>", ab_icon(&ctx.includes, "core-admin/update"), number(ctx.updates)), false),
         ));
     }
 
@@ -367,7 +434,8 @@ pub fn render_admin(site: &Site, user: &CurrentUser, ctx: &BarContext) -> String
             "( \t( applePattern, appleOSLabel ) => {{\n\t\tif ( ! ( new RegExp( applePattern, 'i' ) ).test( navigator.userAgent ) ) {{\n\t\t\treturn;\n\t\t}}\n\t\tconst kbd = document.querySelector( '#wp-admin-bar-command-palette .ab-label kbd' );\n\t\tif ( kbd ) {{\n\t\t\tkbd.textContent = appleOSLabel;\n\t\t}}\n\t}} )( \"Macintosh|Mac OS X|Mac_PowerPC\", {apple} );\n//# sourceURL=wp_admin_bar_command_palette_menu"
         );
         top.push(format!(
-            "<li role='group' id='wp-admin-bar-command-palette' class=\"hide-if-no-js\"><a class='ab-item' role=\"menuitem\" href='#' onclick='wp.data.dispatch( &quot;core/commands&quot; ).open(); return false;'><span class=\"ab-icon\" aria-hidden=\"true\"></span><span class=\"ab-label\"><kbd>{shortcut}</kbd><span class=\"screen-reader-text\"> {}</span></span></a><script>\n{script}\n</script>\n</li>",
+            "<li role='group' id='wp-admin-bar-command-palette' class=\"hide-if-no-js\"><a class='ab-item' role=\"menuitem\" href='#' onclick='wp.data.dispatch( &quot;core/commands&quot; ).open(); return false;'>{}<span class=\"ab-label\"><kbd>{shortcut}</kbd><span class=\"screen-reader-text\"> {}</span></span></a><script>\n{script}\n</script>\n</li>",
+            ab_icon(&ctx.includes, "core-admin/search"),
             tr("Open command palette")
         ));
     }
@@ -387,7 +455,7 @@ pub fn render_admin(site: &Site, user: &CurrentUser, ctx: &BarContext) -> String
             "",
             &link(
                 &admin("edit-comments.php"),
-                &format!("<span class=\"ab-icon\" aria-hidden=\"true\"></span><span class=\"ab-label awaiting-mod pending-count count-{}\" aria-hidden=\"true\">{}</span><span class=\"screen-reader-text comments-in-moderation-text\">{text}</span>", ctx.pending_comments, number(ctx.pending_comments)),
+                &format!("{}<span class=\"ab-label awaiting-mod pending-count count-{}\" aria-hidden=\"true\">{}</span><span class=\"screen-reader-text comments-in-moderation-text\">{text}</span>", ab_icon(&ctx.includes, "core-admin/comment"), ctx.pending_comments, number(ctx.pending_comments)),
                 false,
             ),
         ));
@@ -452,8 +520,21 @@ pub fn render_admin(site: &Site, user: &CurrentUser, ctx: &BarContext) -> String
             "menupop",
             &format!(
                 "{}<div class=\"ab-sub-wrapper\">{}</div>",
-                link(&first, &format!("<span class=\"ab-icon\" aria-hidden=\"true\"></span><span class=\"ab-label\">{}</span>", site.trx("New", "admin bar menu group label")), true),
-                submenu(&site.trx("New", "admin bar menu group label"), "new-content-default", "ab-submenu", &new_items)
+                link(
+                    &first,
+                    &format!(
+                        "{}<span class=\"ab-label\">{}</span>",
+                        ab_icon(&ctx.includes, "core-admin/plus"),
+                        site.trx("New", "admin bar menu group label")
+                    ),
+                    true
+                ),
+                submenu(
+                    &site.trx("New", "admin bar menu group label"),
+                    "new-content-default",
+                    "ab-submenu",
+                    &new_items
+                )
             ),
         ));
     }
@@ -466,29 +547,8 @@ pub fn render_admin(site: &Site, user: &CurrentUser, ctx: &BarContext) -> String
     }
 
     // My account
-    let howdy = rustpress_core::i18n::sprintf(
-        &tr("Howdy, %s"),
-        &[&format!(
-            "<span class=\"display-name\">{}</span>",
-            esc_html(&user.display_name)
-        )],
-    );
+    let (account_title, info) = my_account(site, user, &admin);
     let profile = admin("profile.php");
-    let info = item(
-        "user-info",
-        "",
-        &link(
-            &profile,
-            &format!(
-                "{}<span class='display-name'>{}</span>{}<span class='display-name edit-profile'>{}</span>",
-                avatar(site, &user.email, 64),
-                esc_html(&user.display_name),
-                username_span(user),
-                tr("Edit Profile")
-            ),
-            false,
-        ),
-    );
     let logout_url = esc_url(&format!(
         "{}?action=logout&_wpnonce={}",
         site.site_url("wp-login.php"),
@@ -500,13 +560,9 @@ pub fn render_admin(site: &Site, user: &CurrentUser, ctx: &BarContext) -> String
         "menupop with-avatar",
         &format!(
             "{}<div class=\"ab-sub-wrapper\">{}</div>",
-            link(
-                &profile,
-                &format!("{howdy}{}", avatar(site, &user.email, 28)),
-                true
-            ),
+            link(&profile, &account_title, true),
             submenu(
-                &rustpress_core::i18n::sprintf(&tr("Howdy, %s"), &[&user.display_name]),
+                &display_name(user),
                 "user-actions",
                 "ab-submenu",
                 &[info, logout]
@@ -515,7 +571,7 @@ pub fn render_admin(site: &Site, user: &CurrentUser, ctx: &BarContext) -> String
     );
 
     format!(
-        "{}\n\t\t<div id=\"wpadminbar\" class=\"nojq nojs\">\n\t\t\t\t\t\t<div class=\"quicklinks\" id=\"wp-toolbar\" role=\"navigation\" aria-label=\"{}\">\n\t\t\t\t<ul role='menu' id='wp-admin-bar-root-default' class=\"ab-top-menu\">{}</ul><ul role='menu' id='wp-admin-bar-top-secondary' class=\"ab-top-secondary ab-top-menu\">{}</ul>\t\t\t</div>\n\t\t</div>\n\n\t\t",
+        "{}\n\t\t<div id=\"wpadminbar\" class=\"nojq nojs\">\n\t\t\t\t\t\t<div class=\"quicklinks\" id=\"wp-toolbar\" role=\"navigation\" aria-label=\"{}\">\n\t\t\t\t<ul role='menu' id='wp-admin-bar-root-default' class=\"ab-top-menu\">{}</ul><ul role='menu' id='wp-admin-bar-top-secondary' class=\"ab-top-secondary ab-top-menu\">{}</ul>\t\t\t</div>\n\t\t\t\t\t</div>\n\n\t\t",
         brand_style(),
         esc_attr(&tr("Toolbar")),
         top.concat(),
@@ -543,6 +599,8 @@ pub struct FrontContext {
     pub current_url: String,
     /// `changeset_uuid()` when the page is in the preview of the Customizer.
     pub customize_changeset: Option<String>,
+    /// `wp-includes` of the WordPress files, for the icons of the toolbar.
+    pub includes: std::path::PathBuf,
 }
 
 /// `wp_customize_support_script()`.
@@ -557,7 +615,7 @@ pub fn render_front(site: &Site, user: &CurrentUser, ctx: &FrontContext) -> Stri
     let mut top: Vec<String> = Vec::new();
 
     // WordPress logo
-    top.push(logo_menu(&tr, &admin));
+    top.push(logo_menu(&tr, &admin, &ctx.includes));
 
     // Site name: the dashboard, plugins and themes
     let site_title = if blog_name.is_empty() {
@@ -639,7 +697,14 @@ pub fn render_front(site: &Site, user: &CurrentUser, ctx: &FrontContext) -> Stri
         name_class,
         &format!(
             "{}<div class=\"ab-sub-wrapper\">{groups}</div>",
-            link(&admin(""), &name_title, true)
+            link(
+                &admin(""),
+                &format!(
+                    "{}{name_title}",
+                    ab_icon(&ctx.includes, "core-admin/dashboard")
+                ),
+                true
+            )
         ),
     ));
 
@@ -648,7 +713,15 @@ pub fn render_front(site: &Site, user: &CurrentUser, ctx: &FrontContext) -> Stri
         top.push(item(
             "site-editor",
             "",
-            &link(&esc_url(url), &tr("Edit Site"), false),
+            &link(
+                &esc_url(url),
+                &format!(
+                    "{}{}",
+                    ab_icon(&ctx.includes, "core-admin/brush"),
+                    tr("Edit Site")
+                ),
+                false,
+            ),
         ));
     }
 
@@ -675,7 +748,15 @@ pub fn render_front(site: &Site, user: &CurrentUser, ctx: &FrontContext) -> Stri
         top.push(item(
             "customize",
             "hide-if-no-customize",
-            &link(&esc_url(&url), &tr("Customize"), false),
+            &link(
+                &esc_url(&url),
+                &format!(
+                    "{}{}",
+                    ab_icon(&ctx.includes, "core-admin/brush"),
+                    tr("Customize")
+                ),
+                false,
+            ),
         ));
     }
 
@@ -696,7 +777,7 @@ pub fn render_front(site: &Site, user: &CurrentUser, ctx: &FrontContext) -> Stri
         top.push(item(
             "updates",
             "",
-            &link(&admin("update-core.php"), &format!("<span class=\"ab-icon\" aria-hidden=\"true\"></span><span class=\"ab-label\" aria-hidden=\"true\">{}</span><span class=\"screen-reader-text updates-available-text\">{text}</span>", number(ctx.updates)), false),
+            &link(&admin("update-core.php"), &format!("{}<span class=\"ab-label\" aria-hidden=\"true\">{}</span><span class=\"screen-reader-text updates-available-text\">{text}</span>", ab_icon(&ctx.includes, "core-admin/update"), number(ctx.updates)), false),
         ));
     }
 
@@ -715,7 +796,7 @@ pub fn render_front(site: &Site, user: &CurrentUser, ctx: &FrontContext) -> Stri
             "",
             &link(
                 &admin("edit-comments.php"),
-                &format!("<span class=\"ab-icon\" aria-hidden=\"true\"></span><span class=\"ab-label awaiting-mod pending-count count-{}\" aria-hidden=\"true\">{}</span><span class=\"screen-reader-text comments-in-moderation-text\">{text}</span>", ctx.pending_comments, number(ctx.pending_comments)),
+                &format!("{}<span class=\"ab-label awaiting-mod pending-count count-{}\" aria-hidden=\"true\">{}</span><span class=\"screen-reader-text comments-in-moderation-text\">{text}</span>", ab_icon(&ctx.includes, "core-admin/comment"), ctx.pending_comments, number(ctx.pending_comments)),
                 false,
             ),
         ));
@@ -780,8 +861,21 @@ pub fn render_front(site: &Site, user: &CurrentUser, ctx: &FrontContext) -> Stri
             "menupop",
             &format!(
                 "{}<div class=\"ab-sub-wrapper\">{}</div>",
-                link(&first, &format!("<span class=\"ab-icon\" aria-hidden=\"true\"></span><span class=\"ab-label\">{}</span>", site.trx("New", "admin bar menu group label")), true),
-                submenu(&site.trx("New", "admin bar menu group label"), "new-content-default", "ab-submenu", &new_items)
+                link(
+                    &first,
+                    &format!(
+                        "{}<span class=\"ab-label\">{}</span>",
+                        ab_icon(&ctx.includes, "core-admin/plus"),
+                        site.trx("New", "admin bar menu group label")
+                    ),
+                    true
+                ),
+                submenu(
+                    &site.trx("New", "admin bar menu group label"),
+                    "new-content-default",
+                    "ab-submenu",
+                    &new_items
+                )
             ),
         ));
     }
@@ -791,34 +885,21 @@ pub fn render_front(site: &Site, user: &CurrentUser, ctx: &FrontContext) -> Stri
         top.push(item(
             "edit",
             "",
-            &link(&esc_url(url), &esc_html(label), false),
+            &link(
+                &esc_url(url),
+                &format!(
+                    "{}{}",
+                    ab_icon(&ctx.includes, "core-admin/pencil"),
+                    esc_html(label)
+                ),
+                false,
+            ),
         ));
     }
 
     // My account and the search
-    let howdy = rustpress_core::i18n::sprintf(
-        &tr("Howdy, %s"),
-        &[&format!(
-            "<span class=\"display-name\">{}</span>",
-            esc_html(&user.display_name)
-        )],
-    );
+    let (account_title, info) = my_account(site, user, &admin);
     let profile = admin("profile.php");
-    let info = item(
-        "user-info",
-        "",
-        &link(
-            &profile,
-            &format!(
-                "{}<span class='display-name'>{}</span>{}<span class='display-name edit-profile'>{}</span>",
-                avatar(site, &user.email, 64),
-                esc_html(&user.display_name),
-                username_span(user),
-                tr("Edit Profile")
-            ),
-            false,
-        ),
-    );
     let logout_url = esc_url(&format!(
         "{}?action=logout&_wpnonce={}",
         site.site_url("wp-login.php"),
@@ -830,13 +911,9 @@ pub fn render_front(site: &Site, user: &CurrentUser, ctx: &FrontContext) -> Stri
         "menupop with-avatar",
         &format!(
             "{}<div class=\"ab-sub-wrapper\">{}</div>",
-            link(
-                &profile,
-                &format!("{howdy}{}", avatar(site, &user.email, 28)),
-                true
-            ),
+            link(&profile, &account_title, true),
             submenu(
-                &rustpress_core::i18n::sprintf(&tr("Howdy, %s"), &[&user.display_name]),
+                &display_name(user),
                 "user-actions",
                 "ab-submenu",
                 &[info, logout]
@@ -844,8 +921,9 @@ pub fn render_front(site: &Site, user: &CurrentUser, ctx: &FrontContext) -> Stri
         ),
     );
     let search = format!(
-        "<li role='group' id='wp-admin-bar-search' class=\"admin-bar-search\"><div class=\"ab-item ab-empty-item\" tabindex=\"-1\" role=\"menuitem\"><form action=\"{}\" method=\"get\" id=\"adminbarsearch\"><input class=\"adminbar-input\" name=\"s\" id=\"adminbar-search\" type=\"text\" value=\"\" maxlength=\"150\" /><label for=\"adminbar-search\" class=\"screen-reader-text\">{}</label><input type=\"submit\" class=\"adminbar-button\" value=\"{}\" /></form></div></li>",
+        "<li role='group' id='wp-admin-bar-search' class=\"admin-bar-search\"><div class=\"ab-item ab-empty-item\" tabindex=\"-1\" role=\"menuitem\"><form action=\"{}\" method=\"get\" id=\"adminbarsearch\">{}<input class=\"adminbar-input\" name=\"s\" id=\"adminbar-search\" type=\"text\" value=\"\" maxlength=\"150\" /><label for=\"adminbar-search\" class=\"screen-reader-text\">{}</label><input type=\"submit\" class=\"adminbar-button\" value=\"{}\" /></form></div></li>",
         esc_url(&site.home_url("/")),
+        ab_icon(&ctx.includes, "core-admin/search"),
         tr("Search"),
         tr("Search")
     );
@@ -856,8 +934,10 @@ pub fn render_front(site: &Site, user: &CurrentUser, ctx: &FrontContext) -> Stri
         ""
     };
     format!(
-        "{script}{}\t\t<div id=\"wpadminbar\" class=\"nojq nojs\">\n\t\t\t\t\t\t<div class=\"quicklinks\" id=\"wp-toolbar\" role=\"navigation\" aria-label=\"{}\">\n\t\t\t\t<ul role='menu' id='wp-admin-bar-root-default' class=\"ab-top-menu\">{}</ul><ul role='menu' id='wp-admin-bar-top-secondary' class=\"ab-top-secondary ab-top-menu\">{account}{search}</ul>\t\t\t</div>\n\t\t</div>\n\n\t\t",
+        // WordPress 7.2: printed on `wp_body_open`, the toolbar has a link past it and its target.
+        "{script}{}\t\t<div id=\"wpadminbar\" class=\"nojq nojs\">\n\t\t\t\t\t\t\t<a class=\"screen-reader-shortcut\" href=\"#wp-toolbar-skip-target\">{}</a>\n\t\t\t\t\t\t<div class=\"quicklinks\" id=\"wp-toolbar\" role=\"navigation\" aria-label=\"{}\">\n\t\t\t\t<ul role='menu' id='wp-admin-bar-root-default' class=\"ab-top-menu\">{}</ul><ul role='menu' id='wp-admin-bar-top-secondary' class=\"ab-top-secondary ab-top-menu\">{account}{search}</ul>\t\t\t</div>\n\t\t\t\t\t\t\t<div id=\"wp-toolbar-skip-target\"></div>\n\t\t\t\t\t</div>\n\n\t\t",
         brand_style(),
+        tr("Skip toolbar"),
         esc_attr(&tr("Toolbar")),
         top.concat()
     )

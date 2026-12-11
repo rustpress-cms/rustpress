@@ -261,8 +261,20 @@ fn card(ctx: &Ctx<'_>, theme: &ThemeInfo, active: bool, update: bool) -> String 
     } else {
         String::new()
     };
+    // `$theme['screenshot'][0]`, or the blank screenshot.
+    let screenshot = match &theme.screenshot {
+        Some(file) => format!(
+            "\t\t\t<div class=\"theme-screenshot\">\n\t\t\t<img src=\"{}\" alt=\"\" />\n\t\t</div>\n",
+            esc_url(&format!(
+                "{site}/wp-content/themes/{}/{file}?ver={}",
+                theme.stylesheet, theme.version
+            ))
+        ),
+        None => "\t\t\t<div class=\"theme-screenshot blank\"></div>\n".to_owned(),
+    };
     let mut html = template
         .replace("\r\n", "\n")
+        .replace("{{screenshot}}", &screenshot)
         .replace("{{customize}}", &customize_url(ctx, theme, active));
     for (needle, value) in [
         ("{{id}}", theme.stylesheet.as_str()),

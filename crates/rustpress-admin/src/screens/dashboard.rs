@@ -179,7 +179,7 @@ async fn site_health(ctx: &Ctx<'_>) -> String {
     };
     let body = match counts {
         None => format!(
-            "\t\t\t\t\t\t\t\t\t\t\t<p>\n\t\t\t\t\t{}\t\t\t\t</p>\n\t\t\t\n",
+            "\t\t\t\t\t\t\t<p>\n\t\t\t\t\t{}\t\t\t\t</p>\n\t\t\t\n",
             sprintf(
                 &tr(
                     "Site health checks will automatically run periodically to gather information about your site. You can also <a href=\"%s\">visit the Site Health screen</a> to gather information about your site now."
@@ -221,8 +221,13 @@ async fn site_health(ctx: &Ctx<'_>) -> String {
         }
     };
     format!(
-        "\t<div class=\"health-check-widget\">\n\t\t<div class=\"health-check-widget-title-section site-health-progress-wrapper loading hide-if-no-js\">\n\t\t\t<div class=\"site-health-progress\">\n\t\t\t\t<svg aria-hidden=\"true\" focusable=\"false\" width=\"100%\" height=\"100%\" viewBox=\"0 0 200 200\" version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\">\n\t\t\t\t\t<circle r=\"90\" cx=\"100\" cy=\"100\" fill=\"transparent\" stroke-dasharray=\"565.48\" stroke-dashoffset=\"0\"></circle>\n\t\t\t\t\t<circle id=\"bar\" r=\"90\" cx=\"100\" cy=\"100\" fill=\"transparent\" stroke-dasharray=\"565.48\" stroke-dashoffset=\"0\"></circle>\n\t\t\t\t</svg>\n\t\t\t</div>\n\t\t\t<div class=\"site-health-progress-label\">\n\t\t\t\t\t\t\t\t\t{label}\t\t\t\t\t\t\t</div>\n\t\t</div>\n\n\t\t<div class=\"site-health-details\">\n{body}\t\t\t\t\t</div>\n\t</div>\n\n\t"
+        "\t<div class=\"health-check-widget\">\n\t\t<div class=\"health-check-widget-title-section site-health-progress-wrapper loading\">\n\t\t\t<div class=\"site-health-progress\">\n\t\t\t\t<svg aria-hidden=\"true\" focusable=\"false\" width=\"100%\" height=\"100%\" viewBox=\"0 0 200 200\" version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\">\n\t\t\t\t\t<circle r=\"90\" cx=\"100\" cy=\"100\" fill=\"transparent\" stroke-dasharray=\"565.48\" stroke-dashoffset=\"0\"></circle>\n\t\t\t\t\t<circle id=\"bar\" r=\"90\" cx=\"100\" cy=\"100\" fill=\"transparent\" stroke-dasharray=\"565.48\" stroke-dashoffset=\"0\"></circle>\n\t\t\t\t</svg>\n\t\t\t</div>\n\t\t\t<div class=\"site-health-progress-label\">\n\t\t\t\t\t\t\t\t\t{label}\t\t\t\t\t\t\t</div>\n\t\t</div>\n\n\t\t<div class=\"site-health-details\">\n{body}\t\t\t\t\t</div>\n\t</div>\n\n\t"
     )
+}
+
+/// `wp_get_icon( $name, array( 'size' => 20 ) )` of the dashboard widgets (7.2).
+fn dashboard_icon(ctx: &Ctx<'_>, name: &str) -> String {
+    rustpress_blocks::dynamic::icon::wp_get_icon(&ctx.env.loader.includes, name, Some(20), "", "")
 }
 
 /// `wp_dashboard_right_now()`.
@@ -241,6 +246,14 @@ async fn at_a_glance(ctx: &Ctx<'_>) -> String {
             site.trn("%s Published page", "%s Published pages", n as i64)
         };
         let text = sprintf(&text, &[&site.number_i18n(n)]);
+        let icon = dashboard_icon(
+            ctx,
+            if post_type == "post" {
+                "core-admin/pin"
+            } else {
+                "core-admin/page"
+            },
+        );
         if ctx.can(if post_type == "post" {
             "edit_posts"
         } else {
@@ -250,12 +263,13 @@ async fn at_a_glance(ctx: &Ctx<'_>) -> String {
                 "edit.php?post_status=publish&post_type={post_type}"
             )));
             items.push_str(&format!(
-                "<li class=\"{post_type}-count\"><a href=\"{url}\">{}</a></li>",
+                "<li class=\"{post_type}-count\"><a href=\"{url}\">{icon}{}</a></li>",
                 esc_html(&text)
             ));
         } else {
             items.push_str(&format!(
-                "<li class=\"{post_type}-count\"><span>{text}</span></li>"
+                "<li class=\"{post_type}-count\"><span>{icon}{}</span></li>",
+                esc_html(&text)
             ));
         }
     }
@@ -274,8 +288,10 @@ async fn at_a_glance(ctx: &Ctx<'_>) -> String {
             &[&site.number_i18n(counts.moderated)],
         );
         items.push_str(&format!(
-            "\t\t<li class=\"comment-count\">\n\t\t\t<a href=\"edit-comments.php\">{approved}</a>\n\t\t</li>\n\t\t\t\t<li class=\"comment-mod-count{}\">\n\t\t\t<a href=\"edit-comments.php?comment_status=moderated\" class=\"comments-in-moderation-text\">{moderated}</a>\n\t\t</li>\n\t\t",
-            if counts.moderated == 0 { " hidden" } else { "" }
+            "\t\t<li class=\"comment-count\">\n\t\t\t<a href=\"edit-comments.php\">{}<span class=\"comments-count-text\">{approved}</span></a>\n\t\t</li>\n\t\t\t\t<li class=\"comment-mod-count{}\">\n\t\t\t<a href=\"edit-comments.php?comment_status=moderated\">{}<span class=\"comments-in-moderation-text\">{moderated}</span></a>\n\t\t</li>\n\t\t",
+            dashboard_icon(ctx, "core-admin/comment"),
+            if counts.moderated == 0 { " hidden" } else { "" },
+            dashboard_icon(ctx, "core-admin/post-comments")
         ));
     }
     let theme = theme_name(ctx);
@@ -293,7 +309,8 @@ async fn at_a_glance(ctx: &Ctx<'_>) -> String {
     );
     if ctx.can("manage_options") && site.options.get("blog_public") == Some("0") {
         out.push_str(&format!(
-            "<p class='search-engines-info'><a href='options-reading.php'>{}</a></p>",
+            "<p class='search-engines-info'><a href='options-reading.php'>{}{}</a></p>",
+            dashboard_icon(ctx, "core-admin/info"),
             tr("Search engines discouraged")
         ));
     }
@@ -855,7 +872,10 @@ async fn recent_drafts(ctx: &Ctx<'_>) -> String {
     };
     let drafts = ctx.env.db.posts(&query).await.unwrap_or_default();
     if drafts.is_empty() {
-        return String::new();
+        return format!(
+            "<div class=\"no-drafts\"><p>{}</p></div>",
+            tr("There are no recent drafts.")
+        );
     }
     let mut out = String::from("<div class=\"drafts\">");
     if drafts.len() > 3 {
@@ -1438,7 +1458,7 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
         options: Some(options),
         ..Default::default()
     };
-    let list_args = "<script>list_args = {\"class\":\"WP_Comments_List_Table\",\"screen\":{\"id\":\"dashboard\",\"base\":\"dashboard\"}};</script>\n";
+    let list_args = "<script>\nvar list_args = {\"class\":\"WP_Comments_List_Table\",\"screen\":{\"id\":\"dashboard\",\"base\":\"dashboard\"}};\n</script>\n";
     let mut scripts = Vec::new();
     let mut styles = vec!["thickbox".to_owned()];
     let mut localize = vec![(
@@ -1473,6 +1493,9 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
         localize,
         late_scripts: vec!["wplink".into(), "jquery-ui-autocomplete".into()],
         pre_footer: format!("{list_args}{list_args}"),
+        // `wp_prefetch_admin_assets()`: the editor of posts is the next screen.
+        prefetch_editor: ctx.can("edit_posts")
+            && super::block_editor::uses_block_editor_for_post_type(ctx, "post"),
         footer: super::editor::quicktags_editor_js(
             ctx,
             &[(

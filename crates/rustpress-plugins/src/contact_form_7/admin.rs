@@ -691,10 +691,10 @@ async fn news(site: &Site) -> Result<String> {
     };
     let inner = match cached.filter(|_| fresh) {
         Some(feed) => feed,
+        // `wp_dashboard_cached_rss_widget()`: WordPress 7.2 dropped the notice "This widget requires JavaScript.".
         None => format!(
-            "<p class=\"widget-loading hide-if-no-js\">{}</p><div class=\"notice notice-error inline hide-if-js\"><p>{}</p></div>",
-            site.tr("Loading&hellip;"),
-            site.tr("This widget requires JavaScript.")
+            "<p class=\"widget-loading hide-if-no-js\">{}</p>",
+            site.tr("Loading&hellip;")
         ),
     };
     Ok(format!(

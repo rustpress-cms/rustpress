@@ -2070,3 +2070,36 @@ Part of the move to WordPress 7.2 (issue #121), compared with a 7.2 reference.
   `WP_REST_Revision_Meta_Fields`; the answers were already equal (only `footnotes` is revisioned).
 - **Not yet:** the `edit` context of media (`edit_root` and the older fields RustPress never had) and a check of the
   new strings in de_DE.
+
+
+## WordPress 7.2 in the administration (2026-12-11)
+
+Branch `wp-7.2` (issue #121): the 119 changed files of `wp-admin`, compared screen by screen with a 7.2 reference.
+
+- **Notices.** `wp_get_admin_notice()` builds the tag with `WP_HTML_Tag_Processor`: the class comes first, then the
+  id, and repeated classes collapse. `settings_errors()` goes through `wp_admin_notice()` (type `updated` becomes
+  `success`, a custom type becomes classes, id `setting-error-CODE`); the term, post, media and comment messages, the
+  profile's pending e-mail notice (`new_user_email_admin_notice()` under the heading) and the hand-written notices
+  follow. `wp_get_admin_notice()` puts the new `id` before the `class`; `wp_admin_notice()` passes the notice through
+  the new `wp_kses_post()`, which sorts the attributes of the tags it rewrites (so the `class` comes first again) and
+  turns `&#038;` into `&#38;` (`notices::get_notice` and `notices::notice`). The trash notice of `edit.php` links to
+  the relative undo address like WordPress.
+- **Scripts and styles.** Nothing is concatenated any more: every admin page, the customizer and `wp-login.php`
+  print one tag per handle, and `load-styles.php`/`load-scripts.php` answer `410 Gone` with WordPress's text, also on
+  read-only sites. The compression test (`wp-compression-test` ajax, the `can_compress_scripts` check) is gone. The
+  list tables print `list_args` with `wp_print_inline_script_tag()`.
+- **Prefetching.** `wp_prefetch_admin_assets()`: on the Dashboard and the post lists the block editor's stylesheets
+  (when the user may edit and the type uses the block editor), on every `wp-login.php` screen the admin's head
+  scripts and stylesheets (and the editor's when `redirect_to` opens it), each with the fallback script. On the login
+  screen `wp-block-library` stands for `common.css`, as `wp_should_load_separate_core_block_assets()` is true there.
+- **Screens.** Settings (feed excerpt fieldset, search engine visibility, upload path colspan), Permalinks with the
+  new "Random base" (`wp_random_base`; saving it updates the option and flushes the rules), the Dashboard (icons from
+  `wp_get_icon()`, the glance list, no-drafts block, community events text), the profile (color scheme, heading
+  tabs, `aria-describedby`), menus and toolbar icons, the theme browser (screenshots, Previous/Next with context
+  `theme`, the disabled button), `theme-install.php` answering 403 without the capability, the customizer (device
+  buttons `aria-pressed="true|false"`, nav menu buttons in the new order, theme details labels), meta box reordering
+  (user option `meta_box_reordering`, screen options fieldset, ajax action), the login toggletip's hint bubble, and
+  the block editor's preloads and settings (`view-config`, `generate_animated_image_subsizes`,
+  `autoAttachMediaEnabled`, default editor styles).
+- **Media templates** were re-baked from 7.2 (`dev/bake-media.py` keeps the blank line and tab around them).
+- What stays open is listed in PLAN.md under "Following WordPress".

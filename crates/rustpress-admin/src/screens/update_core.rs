@@ -51,9 +51,14 @@ pub(super) fn wp_root(ctx: &Ctx<'_>) -> std::path::PathBuf {
 }
 
 fn nonce_fields(ctx: &Ctx<'_>) -> String {
+    nonce_fields_for(ctx, "upgrade-core")
+}
+
+/// `wp_nonce_field( $action )`.
+fn nonce_fields_for(ctx: &Ctx<'_>, action: &str) -> String {
     format!(
         "<input type=\"hidden\" id=\"_wpnonce\" name=\"_wpnonce\" value=\"{}\" /><input type=\"hidden\" name=\"_wp_http_referer\" value=\"{}\" />",
-        ctx.create_nonce("upgrade-core"),
+        ctx.create_nonce(action),
         super::referer_field_value(&ctx.request.request_uri)
     )
 }
@@ -543,10 +548,265 @@ async fn theme_section(ctx: &Ctx<'_>) -> String {
     )
 }
 
+/// One entry of `wp_get_translation_update_data()`.
+struct TranslationUpdate {
+    id: String,
+    kind: String,
+    slug: String,
+    language_code: String,
+    version: String,
+    deferred: bool,
+}
+
+/// `wp_get_translation_update_id()`: the MD5 of the JSON of type, slug, language and version.
+fn translation_update_id(kind: &str, slug: &str, language: &str, version: &str) -> String {
+    let mut map = serde_json::Map::new();
+    map.insert("type".into(), kind.into());
+    map.insert("slug".into(), slug.into());
+    map.insert("language".into(), language.into());
+    map.insert("version".into(), version.into());
+    let json = rustpress_blocks::php_json::encode(&serde_json::Value::Object(map));
+    format!("{:x}", md5::compute(json.as_bytes()))
+}
+
+/// The `type`, `slug`, `language` and `version` of a stored translation update.
+fn translation_keys(value: &Value) -> [String; 4] {
+    ["type", "slug", "language", "version"].map(|key| match field(value, key) {
+        Some(Value::Str(_)) => text(value, key),
+        Some(Value::Int(n)) => n.to_string(),
+        _ => String::new(),
+    })
+}
+
+/// `wp_get_translation_updates()` with `wp_get_deferred_translation_updates()`: the updates of the core, plugin and
+/// theme transients, each marked when its identifier is in the site option `deferred_translation_updates`.
+async fn translation_updates(ctx: &Ctx<'_>) -> Vec<TranslationUpdate> {
+    let deferred: std::collections::HashSet<String> = ctx
+        .site()
+        .options
+        .fetch(&ctx.site().db, "deferred_translation_updates")
+        .await
+        .ok()
+        .flatten()
+        .and_then(|raw| rustpress_phpser::unserialize(raw.as_bytes()).ok())
+        .map(|stored| match stored {
+            Value::Array(items) => items
+                .iter()
+                .filter(|(_, item)| matches!(item, Value::Array(_)))
+                .map(|(_, item)| {
+                    let [kind, slug, language, version] = translation_keys(item);
+                    translation_update_id(&kind, &slug, &language, &version)
+                })
+                .collect(),
+            _ => Default::default(),
+        })
+        .unwrap_or_default();
+    let mut updates = Vec::new();
+    for name in ["update_core", "update_plugins", "update_themes"] {
+        let Some(transient) = transient(ctx, name).await else {
+            continue;
+        };
+        let Some(Value::Array(items)) = field(&transient, "translations") else {
+            continue;
+        };
+        for (_, item) in items {
+            let [kind, slug, language_code, version] = translation_keys(item);
+            let id = translation_update_id(&kind, &slug, &language_code, &version);
+            updates.push(TranslationUpdate {
+                deferred: deferred.contains(&id),
+                id,
+                kind,
+                slug,
+                language_code,
+                version,
+            });
+        }
+    }
+    updates
+}
+
+/// `wp_get_translation_update_language()`: the native name of the locale from `available_translations`.
+async fn translation_update_language(ctx: &Ctx<'_>, locale: &str) -> String {
+    if let Some(translations) = transient(ctx, "available_translations").await
+        && let Some(entry) = field(&translations, locale)
+        && let Some(name) = field(entry, "native_name")
+            .and_then(Value::as_str)
+            .filter(|n| !n.is_empty())
+    {
+        return sprintf(&ctx.tr("%1$s (%2$s)"), &[name, locale]);
+    }
+    locale.to_owned()
+}
+
+/// `wp_get_translation_update_name()` (with `wp_get_translation_update_plugin_names()`).
+async fn translation_update_name(ctx: &Ctx<'_>, update: &TranslationUpdate) -> String {
+    let root = wp_root(ctx);
+    match update.kind.as_str() {
+        "core" => return "WordPress".into(),
+        "theme" => {
+            if let Some(theme) = crate::themes::find(&root, &update.slug) {
+                return theme.name;
+            }
+        }
+        "plugin" => {
+            let plugins = crate::plugins::installed(&root);
+            let mut names: std::collections::HashMap<String, String> = Default::default();
+            for plugin in &plugins {
+                let base = plugin.file.rsplit('/').next().unwrap_or(&plugin.file);
+                names.insert(
+                    base.strip_suffix(".php").unwrap_or(base).to_owned(),
+                    plugin.name.clone(),
+                );
+            }
+            for plugin in &plugins {
+                names.insert(plugin.file.clone(), plugin.name.clone());
+                if let Some((dir, _)) = plugin.file.split_once('/') {
+                    names.insert(dir.to_owned(), plugin.name.clone());
+                }
+            }
+            if let Some(transient) = transient(ctx, "update_plugins").await {
+                for list in ["response", "no_update"] {
+                    if let Some(Value::Array(items)) = field(&transient, list) {
+                        for (key, data) in items {
+                            let Key::Str(file) = key else { continue };
+                            let file = String::from_utf8_lossy(file);
+                            let slug = text(data, "slug");
+                            if let Some(plugin) = plugins.iter().find(|p| p.file == file)
+                                && !slug.is_empty()
+                                && !plugin.name.is_empty()
+                            {
+                                names.insert(slug, plugin.name.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(name) = names.get(&update.slug).filter(|n| !n.is_empty()) {
+                return name.clone();
+            }
+        }
+        _ => {}
+    }
+    update.slug.clone()
+}
+
+/// The values of a form array (`name[]` or `name[key]`).
+fn form_array<'a>(fields: &'a [(String, String)], name: &str) -> Vec<&'a str> {
+    fields
+        .iter()
+        .filter(|(k, _)| {
+            k == name
+                || k.strip_prefix(name)
+                    .is_some_and(|rest| rest.starts_with('[') && rest.ends_with(']'))
+        })
+        .map(|(_, v)| v.as_str())
+        .collect()
+}
+
+/// `do-translation-upgrade` in WordPress 7.2: `wp_process_translation_update_selection()` stores the unchecked updates
+/// of the form in `deferred_translation_updates` and redirects when nothing is left to install. RustPress does not
+/// install translations, so a selection with updates goes on to the overview as before (`None`).
+async fn translation_selection(ctx: &Ctx<'_>) -> Option<AdminResponse> {
+    let unique = |values: Vec<&str>| {
+        let mut out: Vec<String> = Vec::new();
+        for value in values {
+            let value = value.trim().to_owned();
+            if !out.contains(&value) {
+                out.push(value);
+            }
+        }
+        out
+    };
+    let request = &ctx.request;
+    let (ids, selected) = if !form_array(&request.form, "translations").is_empty() {
+        (
+            unique(form_array(&request.form, "translations")),
+            unique(form_array(&request.form, "checked")),
+        )
+    } else if let Some(list) = request.get("translations") {
+        let ids = unique(list.split(',').collect());
+        (ids.clone(), ids)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    let overview = ctx.admin_url("update-core.php");
+    if ids.is_empty() {
+        return Some(super::redirect(&overview));
+    }
+    let current = translation_updates(ctx).await;
+    let in_form: Vec<&TranslationUpdate> = current.iter().filter(|u| ids.contains(&u.id)).collect();
+    if in_form.is_empty() {
+        return Some(super::redirect(&overview));
+    }
+    let chosen = in_form.iter().any(|u| selected.contains(&u.id));
+    // Deferred before and not in the form, then the unchecked ones of the form, keyed by identifier.
+    let deferred: Vec<&TranslationUpdate> = current
+        .iter()
+        .filter(|u| u.deferred && !ids.contains(&u.id))
+        .chain(
+            in_form
+                .iter()
+                .copied()
+                .filter(|u| !selected.contains(&u.id)),
+        )
+        .collect();
+    if let Some(writer) = ctx.env.writer {
+        if deferred.is_empty() {
+            writer
+                .delete_option("deferred_translation_updates")
+                .await
+                .ok();
+        } else {
+            let mut items = Vec::new();
+            for update in &deferred {
+                let entry = [
+                    ("type", &update.kind),
+                    ("slug", &update.slug),
+                    ("language", &update.language_code),
+                    ("version", &update.version),
+                ]
+                .into_iter()
+                .map(|(k, v)| {
+                    (
+                        Key::Str(k.as_bytes().to_vec()),
+                        Value::Str(v.as_bytes().to_vec()),
+                    )
+                })
+                .collect();
+                if !items
+                    .iter()
+                    .any(|(k, _): &(Key, Value)| *k == Key::Str(update.id.as_bytes().to_vec()))
+                {
+                    items.push((Key::Str(update.id.as_bytes().to_vec()), Value::Array(entry)));
+                }
+            }
+            let raw = rustpress_phpser::serialize(&Value::Array(items));
+            writer
+                .update_option(
+                    "deferred_translation_updates",
+                    &String::from_utf8_lossy(&raw),
+                )
+                .await
+                .ok();
+        }
+    }
+    if !chosen {
+        return Some(super::redirect(&format!(
+            "{overview}?translation_updates=deferred"
+        )));
+    }
+    None
+}
+
+/// `checked()`.
+fn checked(on: bool) -> &'static str {
+    if on { " checked='checked'" } else { "" }
+}
+
 /// `list_translation_updates()`.
-fn translation_section(ctx: &Ctx<'_>, any: bool) -> String {
+async fn translation_section(ctx: &Ctx<'_>, updates: &[TranslationUpdate]) -> String {
     let tr = |s: &str| ctx.tr(s);
-    if !any {
+    if updates.is_empty() {
         if ctx.site().locale() == "en_US" {
             return String::new();
         }
@@ -556,12 +816,48 @@ fn translation_section(ctx: &Ctx<'_>, any: bool) -> String {
             tr("Your translations are all up to date.")
         );
     }
+    let all_checked = checked(updates.iter().all(|u| !u.deferred));
+    let mut rows = String::new();
+    for update in updates {
+        let checkbox_id = format!("checkbox_{:x}", md5::compute(update.id.as_bytes()));
+        let name = esc_html(&translation_update_name(ctx, update).await);
+        let language = esc_html(&translation_update_language(ctx, &update.language_code).await);
+        let deferred = if update.deferred {
+            format!(
+                " {}",
+                esc_html(&tr(
+                    "This translation update will remain available until you select it."
+                ))
+            )
+        } else {
+            String::new()
+        };
+        rows.push_str(&format!(
+            "\t\t\t\t\t\t\t\t<tr>\n\t\t\t\t\t<td class=\"check-column\">\n\t\t\t\t\t\t<input type=\"hidden\" name=\"translations[]\" value=\"{id}\" />\n\t\t\t\t\t\t<input type=\"checkbox\" name=\"checked[]\" id=\"{checkbox_id}\" value=\"{id}\" {} />\n\t\t\t\t\t\t<label for=\"{checkbox_id}\">\n\t\t\t\t\t\t\t<span class=\"screen-reader-text\">\n\t\t\t\t\t\t\t{}\t\t\t\t\t\t\t</span>\n\t\t\t\t\t\t</label>\n\t\t\t\t\t</td>\n\t\t\t\t\t<td class=\"plugin-title\"><p>\n\t\t\t\t\t\t<strong>{name}</strong>\n\t\t\t\t\t\t{}{deferred}\t\t\t\t\t</p></td>\n\t\t\t\t</tr>\n\t\t\t",
+            checked(!update.deferred),
+            sprintf(
+                &esc_html(&tr("Select the translation update for %1$s in %2$s")),
+                &[&name, &language]
+            ),
+            sprintf(
+                &esc_html(&tr("%1$s translation is available for version %2$s.")),
+                &[&language, &esc_html(&update.version)]
+            ),
+            id = esc_attr(&update.id),
+            checkbox_id = esc_attr(&checkbox_id),
+        ));
+    }
+    let select_all = tr("Select All");
+    let button = esc_attr(&tr("Update Translations"));
     format!(
-        "\t<h2>{}</h2>\n\t<form method=\"post\" action=\"update-core.php?action=do-translation-upgrade\" name=\"upgrade-translations\" class=\"upgrade\">\n\t\t<p>{}</p>\n\t\t{}\t\t<p><input class=\"button\" type=\"submit\" value=\"{}\" name=\"upgrade\" /></p>\n\t</form>\n\t",
+        "\t<h2>\n\t{} <span class=\"count\">({})</span>\t</h2>\n\t<form method=\"post\" action=\"update-core.php?action=do-translation-upgrade\" name=\"upgrade-translations\" class=\"upgrade\">\n\t\t<p>{}</p>\n\t\t<p>{}</p>\n\t\t{}\t\t<p><input id=\"upgrade-translations\" class=\"button\" type=\"submit\" value=\"{button}\" name=\"upgrade\" /></p>\n\t\t<table class=\"widefat updates-table\" id=\"update-translations-table\">\n\t\t\t<thead>\n\t\t\t<tr>\n\t\t\t\t<td class=\"manage-column check-column\"><input type=\"checkbox\" id=\"translations-select-all\" {all_checked} /></td>\n\t\t\t\t<td class=\"manage-column\"><label for=\"translations-select-all\">{select_all}</label></td>\n\t\t\t</tr>\n\t\t\t</thead>\n\n\t\t\t<tbody class=\"plugins\">\n\t\t\t{rows}\t\t\t</tbody>\n\n\t\t\t<tfoot>\n\t\t\t<tr>\n\t\t\t\t<td class=\"manage-column check-column\"><input type=\"checkbox\" id=\"translations-select-all-2\" {all_checked} /></td>\n\t\t\t\t<td class=\"manage-column\"><label for=\"translations-select-all-2\">{select_all}</label></td>\n\t\t\t</tr>\n\t\t\t</tfoot>\n\t\t</table>\n\t\t<p><input id=\"upgrade-translations-2\" class=\"button\" type=\"submit\" value=\"{button}\" name=\"upgrade\" /></p>\n\t</form>\n\t",
         tr("Translations"),
-        tr("New translations are available."),
-        nonce_fields(ctx),
-        esc_attr(&tr("Update Translations"))
+        ctx.site().number_i18n(updates.len() as u64),
+        tr(
+            "The following translation updates are available. Leave any translation updates unchecked if you want to install them later, then click &#8220;Update Translations&#8221;."
+        ),
+        tr("Translation updates you leave unchecked will remain available until you select them."),
+        nonce_fields_for(ctx, "upgrade-translations"),
     )
 }
 
@@ -588,12 +884,6 @@ fn time_with_zone(ctx: &Ctx<'_>, timestamp: i64) -> String {
 
 fn tr_format(ctx: &Ctx<'_>) -> String {
     ctx.tr("g:i a T")
-}
-
-async fn has_translations(ctx: &Ctx<'_>, name: &str) -> bool {
-    transient(ctx, name).await.is_some_and(
-        |t| matches!(field(&t, "translations"), Some(Value::Array(items)) if !items.is_empty()),
-    )
 }
 
 /// The notice when no plugin or theme was chosen to update, if there are updates to choose from.
@@ -706,6 +996,11 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
         if capability == "update_plugins" {
             return directory::bulk_update_page(ctx).await;
         }
+        if capability == "update_languages"
+            && let Some(response) = translation_selection(ctx).await
+        {
+            return response;
+        }
     }
     let site = ctx.site();
     let version = ctx.env.loader.version.clone();
@@ -734,29 +1029,44 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
     } else {
         String::new()
     };
-    let translations = has_translations(ctx, "update_core").await
-        || has_translations(ctx, "update_plugins").await
-        || has_translations(ctx, "update_themes").await;
+    let translations = translation_updates(ctx).await;
+    // WordPress 7.2: after a selection that deferred every translation update.
+    let deferred_notice = if ctx
+        .request
+        .get("translation_updates")
+        .is_some_and(|status| rustpress_blocks::style_engine::sanitize_key(status) == "deferred")
+    {
+        super::notices::notice(
+            &tr("The unchecked translation updates will remain available until you select them."),
+            "success",
+            false,
+            "",
+            &[],
+            true,
+        )
+    } else {
+        String::new()
+    };
     let content = format!(
         "\t<div class=\"wrap\">\n\t<h1>{}</h1>\n\t<p>{}</p>\n\n\t{}<h2 class=\"wp-current-version\">{}</h2>{last}\n{}\n\t{}{}{}{}</div>",
         tr("WordPress Updates"),
         tr(
             "Updates may take several minutes to complete. If there is no feedback after 5 minutes, or if there are errors please refer to the Help section above."
         ),
-        upgrade_error_notice(ctx, upgrade_error).await,
+        upgrade_error_notice(ctx, upgrade_error).await + &deferred_notice,
         sprintf(&tr("Current version: %s"), &[&version]),
         auto_update_status(ctx),
         core_section(ctx, &version).await,
         plugin_section(ctx, &version).await,
         theme_section(ctx).await,
-        translation_section(ctx, translations)
+        translation_section(ctx, &translations).await
     );
     // `$updates_howto`.
     let mut help = super::pages::load(ctx, "update-core").help;
     if ctx.site().locale() != "en_US"
         && let Some(tab) = help.tabs.iter_mut().find(|tab| tab.id == "how-to-update")
     {
-        tab.content.push_str(&format!("<p>{}</p>", tr("<strong>Translations</strong> &mdash; The files translating WordPress into your language are updated for you whenever any other updates occur. But if these files are out of date, you can <strong>click the &#8220;Update Translations&#8221;</strong> button.")));
+        tab.content.push_str(&format!("<p>{}</p>", tr("<strong>Translations</strong> &mdash; Translation updates are selected for installation by default. Leave any translation updates unchecked if you want to install them later, then <strong>click the &#8220;Update Translations&#8221;</strong> button. Translation updates you leave unchecked will remain available until you select them.")));
     }
     let screen = Screen {
         file: "update-core.php".into(),

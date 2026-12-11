@@ -1,45 +1,45 @@
 {
     "siteurl": "http:\/\/localhost:8080",
     "cookiehash": "37d007a56d816107ce5b52c10342db37",
-    "now": 1793088792,
+    "now": 1796994661,
     "password": "rustpress-dev",
-    "hash_wp": "$wp$2y$10$lewiuLgKqMmx.RwnWO4ut.SmAr\/pe79YKKr.m3Qmdlm5su.MZ3zTi",
-    "hash_phpass": "$P$BpceTiuVRvgqKwRjHjNTjew.F0S4DF.",
+    "hash_wp": "$wp$2y$10$7hc2f3U3I4Y3rlxQfs.Ooulj\/msxlP.k1P23xcWq.QNaEGmAdAcbu",
+    "hash_phpass": "$P$BeS4uq7MWWTdswgBPAOiSVzRe8y8BA0",
     "hash_md5": "555c833bcb353e8d6aa1eeb6cb46eae1",
-    "hash_bcrypt": "$2y$10$EmMa1BWUq7XXNwWkmSu1YusYEAl8xEnGbN8WFDmXCtLPyT3PdpveO",
+    "hash_bcrypt": "$2y$10$SD2PRkHVsGw0QvfFZGme2ue7CYI.dZcCPlUzkWcViBGC3y4RnatGi",
     "users": [
         {
-            "id": 3,
+            "id": 12,
             "login": "rpadmin",
             "stored_hash_prefix": "$wp$",
-            "pass_frag": "0$UJ",
-            "expiration": 1793347992,
-            "token": "f5VAwOHMyBwtqxpJ0zPICgxfBLWRHp8AhYqptoZWIxU",
+            "pass_frag": "0$c.",
+            "expiration": 1797253861,
+            "token": "ZBKdb1VmlUC2MaPAd5MCHAUQRMXGejYGuvAQfgflh4G",
             "cookies": {
-                "auth": "rpadmin|1793347992|f5VAwOHMyBwtqxpJ0zPICgxfBLWRHp8AhYqptoZWIxU|9e93b18414ec7955a228f1fba3880d5f05c95e11f8ef8b2291c95261817eb652",
-                "secure_auth": "rpadmin|1793347992|f5VAwOHMyBwtqxpJ0zPICgxfBLWRHp8AhYqptoZWIxU|0dfc4cbe7a1174b2ed62293e1aefe195ca6ebaf84c9c7bf2e4ebfd2a7e5293ed",
-                "logged_in": "rpadmin|1793347992|f5VAwOHMyBwtqxpJ0zPICgxfBLWRHp8AhYqptoZWIxU|692b024ecbcefca4c0e984fa87eca3c121d628bcb7633be76c09d98ddc1b4181"
+                "auth": "rpadmin|1797253861|ZBKdb1VmlUC2MaPAd5MCHAUQRMXGejYGuvAQfgflh4G|cad578601a41c47b06a99a9f6ccc1b28b7858e80321d6efca893385e8d71c5c7",
+                "secure_auth": "rpadmin|1797253861|ZBKdb1VmlUC2MaPAd5MCHAUQRMXGejYGuvAQfgflh4G|ad610d634958b0f567f96880123708f33d7ab1147ae0ff4c7076a47cbcf7d82d",
+                "logged_in": "rpadmin|1797253861|ZBKdb1VmlUC2MaPAd5MCHAUQRMXGejYGuvAQfgflh4G|778e3267d89aadcbe8d8a0eaaeefd7fd6677cf02580c45c266b95ebb8aa92194"
             },
             "nonces": {
-                "wp_rest": "71f9a1a6f9",
-                "other": "b86bb3f28d"
+                "wp_rest": "6dfd83b555",
+                "other": "8ef157f8f3"
             }
         },
         {
-            "id": 4,
+            "id": 13,
             "login": "rpeditor",
             "stored_hash_prefix": "$wp$",
-            "pass_frag": "0$Yo",
-            "expiration": 1793347992,
-            "token": "UIHPoHWFORHevYDHABvoPMHGQwA3ZP6J7U38M9t5ECv",
+            "pass_frag": "0$QM",
+            "expiration": 1797253861,
+            "token": "H9zTlOpafqsh4TsVL7aoypSe8eI66FAwmErMNxGYe6O",
             "cookies": {
-                "auth": "rpeditor|1793347992|UIHPoHWFORHevYDHABvoPMHGQwA3ZP6J7U38M9t5ECv|6d3a36332d88abee111b61c44bccfb8f25feadb21ce4f619d0c5c716626a1bed",
-                "secure_auth": "rpeditor|1793347992|UIHPoHWFORHevYDHABvoPMHGQwA3ZP6J7U38M9t5ECv|32ddad855a4205d5b75f466bf7765d857059295b49d1fe92e54da3d3ac9031a4",
-                "logged_in": "rpeditor|1793347992|UIHPoHWFORHevYDHABvoPMHGQwA3ZP6J7U38M9t5ECv|803d967aa6ee52f2ca3662b0409d967720b9e69cde0198ba9839d201df7fca19"
+                "auth": "rpeditor|1797253861|H9zTlOpafqsh4TsVL7aoypSe8eI66FAwmErMNxGYe6O|57cbe882b11fb278b768b154323b333155b1b1debefc5229adf8c5d84041de56",
+                "secure_auth": "rpeditor|1797253861|H9zTlOpafqsh4TsVL7aoypSe8eI66FAwmErMNxGYe6O|4577c6761814d9f2f25c7d0adeab0abdf7cc9a6e3e1110d6db30ce514eccab1a",
+                "logged_in": "rpeditor|1797253861|H9zTlOpafqsh4TsVL7aoypSe8eI66FAwmErMNxGYe6O|71885367f1a91d88157d8c3bd52a0900891f459b693f161c4e3f34d6a79b0787"
             },
             "nonces": {
-                "wp_rest": "e18676659a",
-                "other": "62ad158319"
+                "wp_rest": "087d3637ba",
+                "other": "acd370eb1a"
             }
         }
     ]

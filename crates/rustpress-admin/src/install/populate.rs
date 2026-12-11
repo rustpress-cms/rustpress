@@ -300,6 +300,7 @@ fn default_options(
         ("wp_force_deactivated_plugins", empty()),
         ("wp_attachment_pages_enabled", "0".into()),
         ("wp_notes_notify", "1".into()),
+        ("wp_random_base", String::new()),
         ("initial_db_version", db_version),
     ];
     options

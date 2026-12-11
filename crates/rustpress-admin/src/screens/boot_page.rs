@@ -32,8 +32,8 @@ fn routes_of(ctx: &Ctx<'_>, page: &str) -> Vec<BootRoute> {
         .collect()
 }
 
-/// `wp_<page>_wp_admin_render_page()`.
-const CRITICAL_STYLES: &str = "\t<style>\n\t\t/* Critical styles to prevent layout shifts - inlined for immediate application */\n\n\t\t#wpwrap {\n\t\t\toverflow-y: auto;\n\t\t}\n\t\tbody.js {\n\t\t\tbackground: #fff;\n\t\t}\n\n\t\t/* Reset wp-admin padding */\n\t\tbody.js #wpcontent {\n\t\t\tpadding-inline-start: 0;\n\t\t}\n\t\tbody.js #wpbody-content {\n\t\t\tpadding-bottom: 0;\n\t\t}\n\n\t\t/* Hide legacy admin elements */\n\t\tbody.js #wpbody-content > div:not(.boot-layout-container):not(#screen-meta) {\n\t\t\tdisplay: none;\n\t\t}\n\t\tbody.js #wpfooter {\n\t\t\tdisplay: none;\n\t\t}\n\n\t\t/* Accessibility regions */\n\t\t.a11y-speak-region {\n\t\t\tinset-inline-start: -1px;\n\t\t\ttop: -1px;\n\t\t}\n\n\t\t/* Admin menu indicators */\n\t\tul#adminmenu a.wp-has-current-submenu::after,\n\t\tul#adminmenu > li.current > a.current::after {\n\t\t\tborder-inline-end-color: #fff;\n\t\t}\n\n\t\t/* Media frame fix */\n\t\t.media-frame select.attachment-filters:last-of-type {\n\t\t\twidth: auto;\n\t\t\tmax-width: 100%;\n\t\t}\n\n\t\t/* Responsive overflow fix for #wpwrap */\n\t\t@media (min-width: 782px) {\n\t\t\t#wpwrap {\n\t\t\t\toverflow-y: initial;\n\t\t\t}\n\t\t}\n\t</style>\n";
+/// `wp_<page>_wp_admin_render_page()` (`PAGE` stands for the page's slug).
+const CRITICAL_STYLES: &str = "\t<style>\n\t\t/* Critical styles to prevent layout shifts - inlined for immediate application */\n\n\t\t#wpwrap {\n\t\t\toverflow-y: auto;\n\t\t}\n\t\tbody.js {\n\t\t\tbackground: #fff;\n\t\t}\n\n\t\t/* Reset wp-admin padding */\n\t\tbody.js #wpcontent {\n\t\t\tpadding-inline-start: 0;\n\t\t}\n\t\tbody.js #wpbody-content {\n\t\t\tpadding-bottom: 0;\n\t\t}\n\n\t\t/* Hide legacy admin elements */\n\t\tbody.js #wpbody-content > div:not(#PAGE-wp-admin-app):not(#screen-meta) {\n\t\t\tdisplay: none;\n\t\t}\n\t\tbody.js #wpfooter {\n\t\t\tdisplay: none;\n\t\t}\n\n\t\t/* Accessibility regions */\n\t\t.a11y-speak-region {\n\t\t\tinset-inline-start: -1px;\n\t\t\ttop: -1px;\n\t\t}\n\n\t\t/* Admin menu indicators */\n\t\tul#adminmenu a.wp-has-current-submenu::after,\n\t\tul#adminmenu > li.current > a.current::after {\n\t\t\tborder-inline-end-color: #fff;\n\t\t}\n\n\t\t/* Media frame fix */\n\t\t.media-frame select.attachment-filters:last-of-type {\n\t\t\twidth: auto;\n\t\t\tmax-width: 100%;\n\t\t}\n\n\t\t/* Responsive overflow fix for #wpwrap */\n\t\t@media (min-width: 782px) {\n\t\t\t#wpwrap {\n\t\t\t\toverflow-y: initial;\n\t\t\t}\n\t\t}\n\t</style>\n";
 
 /// A boot page: `page` is the slug, `file` the screen, `title` the heading shown without JavaScript.
 async fn render_boot(
@@ -42,12 +42,11 @@ async fn render_boot(
     file: &str,
     parent_file: &str,
     title: String,
-    no_js: String,
     extras: (Vec<(String, String)>, Option<String>),
 ) -> AdminResponse {
     let routes = routes_of(ctx, page);
     let paths: Vec<(String, String)> = vec![
-        ("GET".into(), "/?_fields=description,gmt_offset,home,image_max_bit_depth,image_sizes,image_size_threshold,image_strip_meta,name,site_icon,site_icon_url,site_logo,timezone_string,url,page_for_posts,page_on_front,show_on_front".into()),
+        ("GET".into(), "/?_fields=description,generate_animated_image_subsizes,gmt_offset,home,image_max_bit_depth,image_sizes,image_size_threshold,image_strip_meta,name,site_icon,site_icon_url,site_logo,timezone_string,url,page_for_posts,page_on_front,show_on_front".into()),
         ("OPTIONS".into(), "/wp/v2/settings".into()),
     ];
     let preloaded = preload_paths(ctx, paths).await;
@@ -70,10 +69,13 @@ async fn render_boot(
     assets.inline.retain(|(handle, _, position)| {
         !(handle == "wp-block-library" && position == "before") && handle != "wp-blocks"
     });
+    // WordPress 7.2 prints the notice for browsers without JavaScript after the styles, with the title of the menu
+    // (`get_admin_page_title()`).
     let content = format!(
-        "<div class=\"wrap hide-if-js\">\n\t<h1 class=\"wp-heading-inline\">{}</h1>\n\t<div class=\"notice notice-error hide-if-js\"><p>{}</p></div></div>\n{CRITICAL_STYLES}\t<div id=\"{page}-wp-admin-app\" class=\"boot-layout-container\"></div>\n\t",
+        "{}\t<div class=\"wrap hide-if-js\">\n\t\t<h1 class=\"wp-heading-inline\">{}</h1>\n\t\t<div class=\"notice notice-error\"><p>{}</p></div>\t</div>\n\t\t<div id=\"{page}-wp-admin-app\" class=\"boot-layout-container\"></div>\n\t",
+        CRITICAL_STYLES.replace("PAGE", page),
         rustpress_core::formatting::esc_html(&title),
-        no_js
+        ctx.tr("This screen requires JavaScript. Enable JavaScript in your browser settings and reload the page.")
     );
     let screen = Screen {
         file: file.to_owned(),
@@ -101,7 +103,15 @@ pub async fn font_library(ctx: &Ctx<'_>) -> AdminResponse {
             ),
         );
     }
-    render_boot(ctx, "font-library", "font-library.php", "themes.php", tr("Fonts"), tr("The Fonts screen requires JavaScript. Please enable JavaScript in your browser settings to install and manage fonts."), (Vec::new(), None)).await
+    render_boot(
+        ctx,
+        "font-library",
+        "font-library.php",
+        "themes.php",
+        tr("Fonts"),
+        (Vec::new(), None),
+    )
+    .await
 }
 
 /// The connector of a plugin: whether its directory exists and whether it is active.
@@ -235,5 +245,13 @@ pub async fn connectors(ctx: &Ctx<'_>) -> AdminResponse {
         )],
         Some(data),
     );
-    render_boot(ctx, "options-connectors", "options-connectors.php", "options-general.php", tr("Connectors"), tr("The Connectors screen requires JavaScript. Please enable JavaScript in your browser settings to manage your connectors."), extras).await
+    render_boot(
+        ctx,
+        "options-connectors",
+        "options-connectors.php",
+        "options-general.php",
+        tr("Connectors"),
+        extras,
+    )
+    .await
 }

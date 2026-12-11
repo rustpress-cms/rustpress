@@ -502,6 +502,92 @@ impl Scripts {
     }
 
     /// `in_default_dir()`.
+    /// The address `WP_Scripts::do_item()` gives a script (`WP_Dependencies::get_src()` in WordPress 7.2): the base
+    /// URL for a relative source, the version and the added query arguments. Not escaped yet.
+    fn script_url(&self, handle: &str, src: &str, ver: &Ver) -> String {
+        let mut src = src.to_owned();
+        let absolute =
+            src.starts_with("http://") || src.starts_with("https://") || src.starts_with("//");
+        if !absolute && !(!self.content_url.is_empty() && src.starts_with(&self.content_url)) {
+            src = format!("{}{src}", self.base_url);
+        }
+        let ver_to_add = match ver {
+            Ver::Default => self.default_version.clone(),
+            Ver::None => String::new(),
+            Ver::Value(v) if v.is_empty() => self.default_version.clone(),
+            Ver::Value(v) => v.clone(),
+        };
+        let added_args = self.deps.args.get(handle).cloned().unwrap_or_default();
+        if !ver_to_add.is_empty() || !added_args.is_empty() {
+            let fragment = src.find('#').map(|i| src[i..].to_owned());
+            if let Some(fragment) = &fragment {
+                src.truncate(src.len() - fragment.len());
+            }
+            if !ver_to_add.is_empty() {
+                src.push_str(&format!(
+                    "{}ver={}",
+                    if src.contains('?') { '&' } else { '?' },
+                    rawurlencode(&ver_to_add)
+                ));
+            }
+            if !added_args.is_empty() {
+                src.push_str(&format!(
+                    "{}{added_args}",
+                    if src.contains('?') { '&' } else { '?' }
+                ));
+            }
+            if let Some(fragment) = fragment {
+                src.push_str(&fragment);
+            }
+        }
+        src
+    }
+
+    /// The script part of `wp_prefetch_admin_assets()`: the URLs of `roots` and everything they depend on, roots
+    /// first, without the handles the current page has printed or queued (with their dependencies), aliases and
+    /// conditional scripts.
+    pub fn prefetch_srcs(&self, roots: &[&str]) -> Vec<String> {
+        let expand = |handles: Vec<String>| {
+            let mut expanded: Vec<String> = Vec::new();
+            let mut handles: std::collections::VecDeque<String> = handles.into();
+            while let Some(handle) = handles.pop_front() {
+                if expanded.contains(&handle) {
+                    continue;
+                }
+                let Some(obj) = self.deps.get(&handle) else {
+                    continue;
+                };
+                expanded.push(handle.clone());
+                for dependency in &obj.deps {
+                    if !dependency.is_empty() && !expanded.contains(dependency) {
+                        handles.push_back(dependency.clone());
+                    }
+                }
+            }
+            expanded
+        };
+        let roots = expand(roots.iter().map(|r| (*r).to_owned()).collect());
+        let mut current = expand(self.deps.queue.clone());
+        current.extend(self.deps.done.iter().cloned());
+        let mut out = Vec::new();
+        for handle in roots {
+            if current.contains(&handle) {
+                continue;
+            }
+            let Some(obj) = self.deps.get(&handle) else {
+                continue;
+            };
+            if obj.extra.get("conditional").is_some_and(Extra::truthy) {
+                continue;
+            }
+            let Some(src) = obj.src.as_deref().filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            out.push(self.script_url(&handle, src, &obj.ver));
+        }
+        out
+    }
+
     fn in_default_dir(&self, src: &str) -> bool {
         if self.default_dirs.is_empty() {
             return true;
@@ -580,41 +666,7 @@ impl Scripts {
             }
             return true;
         }
-        let mut src = src;
-        let absolute =
-            src.starts_with("http://") || src.starts_with("https://") || src.starts_with("//");
-        if !absolute && !(!self.content_url.is_empty() && src.starts_with(&self.content_url)) {
-            src = format!("{}{src}", self.base_url);
-        }
-        let ver_to_add = match &obj.ver {
-            Ver::Default => self.default_version.clone(),
-            Ver::None => String::new(),
-            Ver::Value(v) if v.is_empty() => self.default_version.clone(),
-            Ver::Value(v) => v.clone(),
-        };
-        let added_args = self.deps.args.get(handle).cloned().unwrap_or_default();
-        if !ver_to_add.is_empty() || !added_args.is_empty() {
-            let fragment = src.find('#').map(|i| src[i..].to_owned());
-            if let Some(fragment) = &fragment {
-                src.truncate(src.len() - fragment.len());
-            }
-            if !ver_to_add.is_empty() {
-                src.push_str(&format!(
-                    "{}ver={}",
-                    if src.contains('?') { '&' } else { '?' },
-                    rawurlencode(&ver_to_add)
-                ));
-            }
-            if !added_args.is_empty() {
-                src.push_str(&format!(
-                    "{}{added_args}",
-                    if src.contains('?') { '&' } else { '?' }
-                ));
-            }
-            if let Some(fragment) = fragment {
-                src.push_str(&fragment);
-            }
-        }
+        let src = self.script_url(handle, &src, &obj.ver);
         let src = esc_url_raw(&src);
         if src.is_empty() {
             return true;
