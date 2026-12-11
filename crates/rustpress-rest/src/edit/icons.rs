@@ -30,13 +30,13 @@ impl Rest<'_> {
         };
         for line in manifest.lines() {
             let line = line.trim();
-            if let Some((key, rest)) = line.split_once("=> array(") {
-                if rest.trim().is_empty() {
-                    name = key.trim().trim_matches('\'').to_owned();
-                    (label, file) = (String::new(), String::new());
-                    (collections, keywords) = (Vec::new(), Vec::new());
-                    continue;
-                }
+            if let Some((key, rest)) = line.split_once("=> array(")
+                && rest.trim().is_empty()
+            {
+                name = key.trim().trim_matches('\'').to_owned();
+                (label, file) = (String::new(), String::new());
+                (collections, keywords) = (Vec::new(), Vec::new());
+                continue;
             }
             if let Some(rest) = line.strip_prefix("'label'") {
                 label = rest.split('\'').nth(1).unwrap_or_default().to_owned();
@@ -48,20 +48,20 @@ impl Rest<'_> {
                 // `_x( 'generic', 'icon keyword' )`: every other quoted string is the context.
                 keywords = quoted(rest).into_iter().step_by(2).collect();
             } else if line == ")," && !name.is_empty() {
-                if collections.iter().any(|c| c == "core") {
-                    if let Ok(svg) = std::fs::read_to_string(dir.join(&file)) {
-                        let keywords: Vec<String> = keywords
-                            .iter()
-                            .map(|k| self.site.trx(k, "icon keyword"))
-                            .collect();
-                        out.push(json!({
-                            "name": format!("core/{name}"),
-                            "label": self.site.trx(&label, "icon label"),
-                            "content": svg,
-                            "collection": "core",
-                            "keywords": keywords,
-                        }));
-                    }
+                if collections.iter().any(|c| c == "core")
+                    && let Ok(svg) = std::fs::read_to_string(dir.join(&file))
+                {
+                    let keywords: Vec<String> = keywords
+                        .iter()
+                        .map(|k| self.site.trx(k, "icon keyword"))
+                        .collect();
+                    out.push(json!({
+                        "name": format!("core/{name}"),
+                        "label": self.site.trx(&label, "icon label"),
+                        "content": svg,
+                        "collection": "core",
+                        "keywords": keywords,
+                    }));
                 }
                 name.clear();
             }
