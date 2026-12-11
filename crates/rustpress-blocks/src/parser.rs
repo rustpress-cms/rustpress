@@ -87,23 +87,14 @@ pub struct Delimiter {
 pub fn block_delimiters(document: &str) -> Vec<Delimiter> {
     let mut delimiters = Vec::new();
     let mut from = 0;
-    while let Some(rel) = document[from..].find("<!--") {
-        let start = from + rel;
-        match parse_delimiter(document, start) {
-            Some(token) => {
-                from = start + token.len;
-                if !matches!(token.kind, TokenKind::Closer) {
-                    delimiters.push(Delimiter {
-                        attrs: token.attrs,
-                        start,
-                        len: token.len,
-                    });
-                }
-            }
-            None => from = start + 4,
-        }
-        if from >= document.len() {
-            break;
+    while let Some(token) = next_delimiter(document, from) {
+        from = token.start + token.len;
+        if !matches!(token.kind, TokenKind::Closer) {
+            delimiters.push(Delimiter {
+                attrs: token.attrs,
+                start: token.start,
+                len: token.len,
+            });
         }
     }
     delimiters
@@ -144,10 +135,7 @@ impl Parser<'_> {
                     self.add_freeform(None);
                     return false;
                 }
-                // Unclosed blocks: close them all, innermost first.
-                while !self.stack.is_empty() {
-                    self.add_block_from_stack(None);
-                }
+                self.implicitly_close_and_add_all_open_blocks();
                 false
             }
             (Some(TokenKind::Void), Some(t)) => {
@@ -187,9 +175,11 @@ impl Parser<'_> {
                 }
                 let mut top = self.stack.pop().expect("depth > 1");
                 let html = &self.doc[top.prev_offset..start];
-                top.block.inner_html.push_str(html);
-                top.block.inner_content.push(Content::Html(html.to_owned()));
                 top.prev_offset = start + len;
+                if !html.is_empty() {
+                    top.block.inner_html.push_str(html);
+                    top.block.inner_content.push(Content::Html(html.to_owned()));
+                }
                 self.add_inner_block(top.block, top.token_start, top.token_len, Some(start + len));
                 self.offset = start + len;
                 true
@@ -249,21 +239,42 @@ impl Parser<'_> {
         self.output.push(top.block);
     }
 
+    /// `implicitly_close_and_add_all_open_blocks()` (7.2): blocks still open at the end of the document are closed,
+    /// each with the HTML up to the opener of the block it contains.
+    fn implicitly_close_and_add_all_open_blocks(&mut self) {
+        let mut last_closed: Option<Block> = None;
+        let mut last_opener_at = self.doc.len();
+        let mut last_leading_html: Option<Option<usize>> = None;
+        while let Some(mut top) = self.stack.pop() {
+            if last_opener_at != top.prev_offset {
+                let html = &self.doc[top.prev_offset..last_opener_at];
+                top.block.inner_html.push_str(html);
+                top.block.inner_content.push(Content::Html(html.to_owned()));
+            }
+            if let Some(closed) = last_closed.take() {
+                top.block.inner_content.push(Content::InnerBlock);
+                top.block.inner_blocks.push(closed);
+            }
+            last_opener_at = top.token_start;
+            last_leading_html = Some(top.leading_html_start);
+            last_closed = Some(top.block);
+        }
+        // `isset( $last_leading_html )`: the leading HTML start of the outermost block, if it had any.
+        if let Some(Some(lead)) = last_leading_html
+            && last_opener_at > lead
+        {
+            self.output
+                .push(Block::freeform(&self.doc[lead..last_opener_at]));
+        }
+        if let Some(closed) = last_closed {
+            self.output.push(closed);
+        }
+        self.offset = self.doc.len();
+    }
+
     /// Finds the next block delimiter at or after `self.offset`.
     fn next_token(&self) -> Option<Token> {
-        let bytes = self.doc.as_bytes();
-        let mut from = self.offset;
-        while let Some(rel) = self.doc[from..].find("<!--") {
-            let start = from + rel;
-            if let Some(token) = parse_delimiter(self.doc, start) {
-                return Some(token);
-            }
-            from = start + 4;
-            if from >= bytes.len() {
-                break;
-            }
-        }
-        None
+        next_delimiter(self.doc, self.offset)
     }
 }
 
@@ -319,112 +330,202 @@ fn php_json_decode(json: &str) -> serde_json::Result<Value> {
     Ok(value)
 }
 
-fn skip_spaces(bytes: &[u8], mut i: usize) -> usize {
-    while i < bytes.len() && is_space(bytes[i]) {
-        i += 1;
-    }
-    i
+/// `strspn( $text, " \t\f\r\n", $at )`.
+fn spaces(bytes: &[u8], at: usize) -> usize {
+    bytes
+        .get(at..)
+        .map_or(0, |rest| rest.iter().take_while(|b| is_space(**b)).count())
 }
 
-/// `[a-z][a-z0-9_-]*` starting at `i`; returns the end offset.
-fn read_name(bytes: &[u8], i: usize) -> Option<usize> {
-    if i >= bytes.len() || !bytes[i].is_ascii_lowercase() {
-        return None;
-    }
-    let mut j = i + 1;
-    while j < bytes.len()
-        && (bytes[j].is_ascii_lowercase()
-            || bytes[j].is_ascii_digit()
-            || matches!(bytes[j], b'_' | b'-'))
-    {
-        j += 1;
-    }
-    Some(j)
-}
-
-/// Matches the block delimiter regexp of `WP_Block_Parser::next_token` at `start`:
-/// `<!--[ \t\f\r\n]+(/)?wp:(namespace/)?name[ \t\f\r\n]+({attrs}[ \t\f\r\n]+)?(/)?-->`.
-fn parse_delimiter(doc: &str, start: usize) -> Option<Token> {
-    let bytes = doc.as_bytes();
-    let mut i = start + 4;
-    let after_ws = skip_spaces(bytes, i);
-    if after_ws == i {
-        return None;
-    }
-    i = after_ws;
-    let closer = bytes.get(i) == Some(&b'/');
-    if closer {
-        i += 1;
-    }
-    if !doc[i..].starts_with("wp:") {
-        return None;
-    }
-    i += 3;
-    let first_end = read_name(bytes, i)?;
-    let (namespace, name_start, name_end) = if bytes.get(first_end) == Some(&b'/') {
-        let name_end = read_name(bytes, first_end + 1)?;
-        (Some(&doc[i..first_end]), first_end + 1, name_end)
-    } else {
-        (None, i, first_end)
-    };
-    let name = &doc[name_start..name_end];
-    i = name_end;
-    let after_ws = skip_spaces(bytes, i);
-    if after_ws == i {
-        return None;
-    }
-    i = after_ws;
-
-    let mut attrs = Map::new();
-    if bytes.get(i) == Some(&b'{') {
-        // Attributes end at the first `}` followed by whitespace and `-->` or `/-->`.
-        let mut j = i + 1;
-        let mut end = None;
-        while j < bytes.len() {
-            if bytes[j] == b'}' {
-                let k = skip_spaces(bytes, j + 1);
-                if k > j + 1 && (doc[k..].starts_with("-->") || doc[k..].starts_with("/-->")) {
-                    end = Some(j);
-                    break;
-                }
-            }
-            j += 1;
-        }
-        let end = end?;
-        if let Ok(Value::Object(map)) = php_json_decode(&doc[i..=end]) {
-            attrs = map;
-        }
-        i = skip_spaces(bytes, end + 1);
-    }
-
-    let void = bytes.get(i) == Some(&b'/');
-    if void {
-        i += 1;
-    }
-    if !doc[i..].starts_with("-->") {
-        return None;
-    }
-    i += 3;
-
-    let full_name = match namespace {
-        Some(ns) => format!("{ns}/{name}"),
-        None => format!("core/{name}"),
-    };
-    let kind = if closer {
-        TokenKind::Closer
-    } else if void {
-        TokenKind::Void
-    } else {
-        TokenKind::Opener
-    };
-    // The regexp does not allow `/` for closers with attributes; WordPress ignores that case too.
-    Some(Token {
-        kind,
-        name: full_name,
-        attrs,
-        start,
-        len: i - start,
+/// `strspn( $text, 'abcdefghijklmnopqrstuvwxyz0123456789-_', $at )`.
+fn name_chars(bytes: &[u8], at: usize) -> usize {
+    bytes.get(at..).map_or(0, |rest| {
+        rest.iter()
+            .take_while(|b| {
+                b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_')
+            })
+            .count()
     })
+}
+
+/// `WP_Block_Processor::find_html_comment_end()`: the offset after the comment that opens at `start` (`<!--`),
+/// ending in `-->` or `--!>`, or the end of the document.
+fn find_html_comment_end(bytes: &[u8], start: usize) -> usize {
+    let end = bytes.len();
+    // Span-of-dashes comments such as `<!----->`.
+    let dashes = bytes
+        .get(start + 2..)
+        .map_or(0, |rest| rest.iter().take_while(|b| **b == b'-').count());
+    if start + 2 + dashes < end && bytes[start + 2 + dashes] == b'>' {
+        return start + 2 + dashes + 1;
+    }
+    let mut now_at = start + 4;
+    while now_at < end {
+        let Some(rel) = bytes[now_at..].windows(2).position(|w| w == b"--") else {
+            return end;
+        };
+        let dashes_at = now_at + rel;
+        let mut closer_at = dashes_at
+            + 2
+            + bytes[dashes_at + 2..]
+                .iter()
+                .take_while(|b| **b == b'-')
+                .count();
+        if closer_at < end && bytes[closer_at] == b'!' {
+            closer_at += 1;
+        }
+        if closer_at < end && bytes[closer_at] == b'>' {
+            return closer_at + 1;
+        }
+        now_at = closer_at;
+    }
+    end
+}
+
+/// The next block delimiter at or after `from`, as `WP_Block_Processor::next_delimiter()` (7.2) finds it: a single
+/// complete HTML comment `<!-- [/]wp:[namespace/]name [{json} ][/]-->`. `None` at the end of the document, also
+/// where the input ends inside what could still become a delimiter.
+fn next_delimiter(doc: &str, from: usize) -> Option<Token> {
+    let text = doc.as_bytes();
+    let end = text.len();
+    let mut at = from;
+    while at < end {
+        let comment_at = at + doc[at..].find("<!--")?;
+        let ws_at = comment_at + 4;
+        if ws_at >= end {
+            return None;
+        }
+        let ws_len = spaces(text, ws_at);
+        let mut wp_at = ws_at + ws_len;
+        if wp_at >= end {
+            return None;
+        }
+        if ws_len == 0 {
+            at = find_html_comment_end(text, comment_at);
+            continue;
+        }
+        let has_closer = text[wp_at] == b'/';
+        if has_closer {
+            wp_at += 1;
+        }
+        if wp_at < end && !text[wp_at..].starts_with(b"wp:") {
+            if (wp_at + 2 >= end && doc.ends_with("wp")) || (wp_at + 1 >= end && doc.ends_with('w'))
+            {
+                return None;
+            }
+            at = find_html_comment_end(text, comment_at);
+            continue;
+        }
+        let namespace_at = wp_at + 3;
+        if namespace_at >= end {
+            return None;
+        }
+        if !text[namespace_at].is_ascii_lowercase() {
+            at = find_html_comment_end(text, comment_at);
+            continue;
+        }
+        let namespace_len = 1 + name_chars(text, namespace_at + 1);
+        let separator_at = namespace_at + namespace_len;
+        if separator_at >= end {
+            return None;
+        }
+        let (name_at, name_len) = if text[separator_at] == b'/' {
+            let name_at = separator_at + 1;
+            if name_at >= end {
+                return None;
+            }
+            if !text[name_at].is_ascii_lowercase() {
+                at = find_html_comment_end(text, comment_at);
+                continue;
+            }
+            (name_at, 1 + name_chars(text, name_at + 1))
+        } else {
+            (namespace_at, namespace_len)
+        };
+        if name_at + name_len >= end {
+            return None;
+        }
+        let after_name_at = name_at + name_len;
+        let after_name_len = spaces(text, after_name_at);
+        let json_at = after_name_at + after_name_len;
+        if json_at >= end {
+            return None;
+        }
+        if after_name_len == 0 {
+            at = find_html_comment_end(text, comment_at);
+            continue;
+        }
+        let has_json = text[json_at] == b'{';
+        // The delimiter must be a single complete HTML comment.
+        let after_comment_end = find_html_comment_end(text, comment_at);
+        if after_comment_end >= end && !doc.ends_with("-->") && !doc.ends_with("--!>") {
+            return None;
+        }
+        // Only normative comment closers end block delimiters.
+        if text[after_comment_end - 2] == b'!' {
+            at = after_comment_end;
+            continue;
+        }
+        let closing_at = after_comment_end - 3;
+        let void_len = usize::from(text[closing_at - 1] == b'/');
+        let mut json_len = 0;
+        if !has_json {
+            if after_name_at + after_name_len != closing_at - void_len {
+                at = after_comment_end;
+                continue;
+            }
+        } else {
+            let mut after_json_ws = 0;
+            let mut char_at = closing_at - void_len - 1;
+            let mut valid = false;
+            while char_at > json_at {
+                match text[char_at] {
+                    b' ' | b'\t' | 0x0c | b'\r' | b'\n' => after_json_ws += 1,
+                    b'}' => {
+                        json_len = char_at - json_at + 1;
+                        valid = true;
+                        break;
+                    }
+                    _ => break,
+                }
+                char_at -= 1;
+            }
+            if !valid || json_len == 0 || after_json_ws == 0 {
+                at = after_comment_end;
+                continue;
+            }
+        }
+        // `allocate_and_return_parsed_attributes()`: closers have none, invalid JSON gives none.
+        let mut attrs = Map::new();
+        if !has_closer || void_len == 1 {
+            if json_len > 0
+                && let Ok(Value::Object(map)) =
+                    php_json_decode(&String::from_utf8_lossy(&text[json_at..json_at + json_len]))
+            {
+                attrs = map;
+            }
+        }
+        let name = &doc[namespace_at..name_at + name_len];
+        let kind = if void_len == 1 {
+            TokenKind::Void
+        } else if has_closer {
+            TokenKind::Closer
+        } else {
+            TokenKind::Opener
+        };
+        return Some(Token {
+            kind,
+            name: if name.contains('/') {
+                name.to_owned()
+            } else {
+                format!("core/{name}")
+            },
+            attrs,
+            start: comment_at,
+            len: closing_at + 3 - comment_at,
+        });
+    }
+    None
 }
 
 #[cfg(test)]
@@ -534,10 +635,10 @@ mod tests {
 
     #[test]
     fn unclosed_blocks_are_closed_at_the_end() {
-        // Like WordPress, the open blocks are flushed innermost first, not nested.
+        // Since 7.2 the open blocks are closed in place: `b` stays inside `a`.
         let blocks = parse_blocks("<!-- wp:a --><!-- wp:b -->text");
-        assert_eq!(names(&blocks), [Some("core/b"), Some("core/a")]);
-        assert_eq!(blocks[0].inner_html, "text");
+        assert_eq!(names(&blocks), [Some("core/a")]);
+        assert_eq!(blocks[0].inner_blocks[0].inner_html, "text");
     }
 
     #[test]
