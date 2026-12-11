@@ -66,6 +66,9 @@ def php(code):
     path = os.path.join(os.environ.get('TEMP', '/tmp'), 'rp-rest-comments.php')
     with open(path, 'w', encoding='utf-8') as f:
         f.write(code)
+    if os.name != 'nt':
+        out = subprocess.run([os.path.join(HERE, 'php.sh'), path], capture_output=True, text=True, timeout=120)
+        return out.stdout.strip()
     wsl_path = subprocess.run(['wsl', '-d', 'Debian', 'wslpath', '-a', path.replace('\\', '/')], capture_output=True, text=True).stdout.strip()
     repo = subprocess.run(['wsl', '-d', 'Debian', 'wslpath', '-a', os.path.dirname(HERE).replace('\\', '/')], capture_output=True, text=True).stdout.strip()
     out = subprocess.run(['wsl', '-d', 'Debian', '--', 'bash', '-c', f"cd '{repo}' && dev/php.sh '{wsl_path}'"], capture_output=True, text=True, timeout=120)

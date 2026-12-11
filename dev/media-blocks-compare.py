@@ -149,7 +149,7 @@ def get(port, path):
 
 
 def normalize(text, port):
-    text = text.replace(f'localhost:{port}', 'HOST').replace('localhost:8080', 'HOST').replace(f'localhost%3A{port}', 'HOST')
+    text = text.replace(f'localhost:{port}', 'HOST').replace('localhost:8080', 'HOST').replace(f'localhost%3A{port}', 'HOST').replace('localhost%3A8080', 'HOST')
     return re.sub(r'\b[0-9a-f]{13}\b', 'UNIQID', text)
 
 
