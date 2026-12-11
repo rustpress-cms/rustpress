@@ -100,6 +100,10 @@ struct ParamError {
     data: Value,
 }
 
+/// The parameter of [`RestError::with_params`] (boxed to keep the error small).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ParamsOf(String);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RestError {
     pub code: String,
@@ -113,7 +117,7 @@ pub struct RestError {
     /// `rest_missing_callback_param`: the parameters that were not sent.
     missing: Vec<String>,
     /// `params` of the data: the parameter the message is about (`invalid_filter_error()` of the abilities).
-    params_of: Option<String>,
+    params_of: Option<Box<ParamsOf>>,
 }
 
 impl RestError {
@@ -132,7 +136,7 @@ impl RestError {
 
     /// Adds `params` with the parameter and the message to the data.
     pub fn with_params(mut self, param: &str) -> Self {
-        self.params_of = Some(param.to_owned());
+        self.params_of = Some(Box::new(ParamsOf(param.to_owned())));
         self
     }
 
@@ -233,7 +237,7 @@ impl RestError {
         if let Some(param) = &self.params_of {
             data.insert(
                 "params".into(),
-                json!({ param.as_str(): self.message.render(site) }),
+                json!({ param.0.as_str(): self.message.render(site) }),
             );
         }
         if let Some(p) = &self.param {

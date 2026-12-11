@@ -383,7 +383,7 @@ impl Rest<'_> {
         if me == user_id || self.can("list_users") || self.can("edit_users") {
             return Ok(Some(user));
         }
-        if !memo.contains_key(&user_id) {
+        if let std::collections::hash_map::Entry::Vacant(slot) = memo.entry(user_id) {
             // `count_user_posts( $user_id, $viewable_exposed_types )`: published posts, and private posts where the
             // current user may read them.
             let mut count = 0;
@@ -400,7 +400,7 @@ impl Rest<'_> {
                 };
                 count += self.site.db.count_posts(&query).await?;
             }
-            memo.insert(user_id, count > 0);
+            slot.insert(count > 0);
         }
         Ok(memo[&user_id].then_some(user))
     }

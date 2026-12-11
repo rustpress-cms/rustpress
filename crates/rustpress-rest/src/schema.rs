@@ -125,8 +125,7 @@ pub(crate) fn php_int(value: &Value) -> i64 {
             .unwrap_or_else(|| n.as_f64().map_or(0, |f| f as i64)),
         Value::String(s) => {
             // The leading number of the string, as `(int) '12abc'` is 12.
-            let t =
-                s.trim_start_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'));
+            let t = s.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
             let b = t.as_bytes();
             let mut end = 0;
             if end < b.len() && matches!(b[end], b'+' | b'-') {
@@ -211,7 +210,7 @@ pub(crate) fn wp_parse_list(value: &Value) -> Value {
         ),
         other => Value::Array(
             php_string(other)
-                .split(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c' | ','))
+                .split([' ', '\t', '\n', '\r', '\x0b', '\x0c', ','])
                 .filter(|p| !p.is_empty())
                 .map(Value::from)
                 .collect(),

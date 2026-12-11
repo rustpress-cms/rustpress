@@ -60,7 +60,10 @@ The reference stack, the tools and the working rules are in [AGENTS.md](AGENTS.m
   previews and private content for signed-in users, the admin bar.
 - **REST API** – read and write: posts, pages, media, terms, users, comments and notes, settings, templates and the site
   editor's routes, widgets and `batch/v1`, block types, fonts, application passwords, Site Health, abilities, the full index;
-  `OPTIONS` with the schemas. Compared with `dev/rest-sweep.py` and the write compare scripts.
+  `OPTIONS` with the schemas. Compared with `dev/rest-sweep.py` and the write compare scripts. WordPress 7.2's new routes
+  and abilities are done (entity fields and actions, `core/settings-get`, `core/users-query`, `core/content-query`,
+  `dev/rest-entities-compare.py`, `dev/rest-abilities-compare.py`); open are its changes to existing controllers
+  (note reactions and status lists in comments, `edit_root` of media, `action-trash` links, block revision meta).
 - **Sign-in and users** – `wp-login.php` complete (sign-in/out, lost password, reset, registration, admin e-mail check,
   `postpass`, interim login), sessions, nonces and capabilities as in WordPress, application passwords, e-mail.
 - **Administration** – every screen of a block-theme site byte-identical except environment and randomness

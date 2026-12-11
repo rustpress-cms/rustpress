@@ -1967,3 +1967,25 @@ Item 7 of the plan of 2026-11-30.
 - **Dependency audit.** RustSec published five advisories against `lettre` 0.11.24 (RUSTSEC-2026-0665 to -0669, among
   them header and SMTP command injection) and three against `serde_json` 1.0.154 (RUSTSEC-2026-0649, -0650, -0659);
   `Cargo.lock` moves to `lettre` 0.11.26 and `serde_json` 1.0.157, and `cargo audit` passes again.
+
+## WordPress 7.2: new REST routes and abilities (2026-12-11)
+
+Part of the move to WordPress 7.2 (issue #121), compared with a 7.2 reference.
+
+- **Entity fields and actions.** `wp/v2/entity-fields` and `wp/v2/entity-actions` port the two controllers and
+  `WP_Entity_Fields_Registry` / `WP_Entity_Actions_Registry` (`edit/entities.rs`). The core definitions of
+  `wp-includes/build/scripts/core-fields` and `core-actions` are generated into `entity_definitions.json` by
+  `dev/gen-entity-definitions.sh`; what a post type supports, its formats and capabilities decide what applies, as in
+  WordPress. Visitors now get the 401 of WordPress for these routes and `wp/v2/view-config` instead of a 404.
+  `dev/rest-entities-compare.py` (visitor, administrator, editor, subscriber): 232 of 232 answers equal.
+- **Abilities.** `required_capabilities` and the list parameter `has_required_capabilities`; the run route no longer
+  applies `_fields`/`_embed` (`data_processing => false`); input goes through `WP_Ability::prepare_input()`, for which
+  `rest_validate_value_from_schema()` and `rest_sanitize_value_from_schema()` are ported (`schema.rs`). New abilities
+  `core/settings-get` (with `page_for_privacy_policy`, also new in `wp/v2/settings`), `core/users-query`
+  (`abilities_users.rs`) and `core/content-query` (`abilities_content.rs`), and the category `content`.
+  `dev/rest-abilities-compare.py`: 320 of 320 answers equal. `wp_block` supports `author` in 7.2.
+- **Index and schemas** come from the 7.2 reference (`dev/gen-rest-index.py`, `dev/gen-rest-schemas.py`); the locale
+  enum of the users routes keeps the four languages of the earlier recording. `golden_rest` gained the visitor answers
+  of the new routes.
+- **Not yet:** the changes of 7.2 to existing controllers (note reactions and status lists in comments, `edit_root` of
+  attachments, the `action-trash` link, block revision meta) and a check of the new strings in de_DE.
