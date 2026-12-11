@@ -21,12 +21,13 @@ fn or_empty<'a>(attrs: &'a Map<String, Value>, key: &str) -> &'a str {
     attrs.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-fn has_id(attrs: &Map<String, Value>) -> bool {
-    attrs.get("id").is_some_and(|id| {
-        !matches!(id, Value::Null | Value::Bool(false))
-            && id.as_u64() != Some(0)
-            && id.as_str() != Some("")
-            && id.as_str() != Some("0")
+/// `! empty( $attributes['src'] )`: 7.2 needs a source URL instead of an attachment id.
+fn has_src(attrs: &Map<String, Value>) -> bool {
+    attrs.get("src").is_some_and(|src| {
+        !matches!(src, Value::Null | Value::Bool(false))
+            && src.as_u64() != Some(0)
+            && src.as_str() != Some("")
+            && src.as_str() != Some("0")
     })
 }
 
@@ -61,7 +62,7 @@ pub(super) fn playlist(bc: &BlockCtx<'_>) -> Result<String> {
             || inner.attrs.clone(),
             |bt| bt.prepare_attributes(&inner.attrs),
         );
-        if !has_id(&attrs) {
+        if !has_src(&attrs) {
             continue;
         }
         let track_id = format!("track-{}", track_ids.len());
@@ -185,7 +186,7 @@ pub(super) fn playlist(bc: &BlockCtx<'_>) -> Result<String> {
 
 /// `render_block_core_playlist_track()`.
 pub(super) fn playlist_track(bc: &BlockCtx<'_>) -> Result<String> {
-    if !has_id(&bc.attrs) {
+    if !has_src(&bc.attrs) {
         return Ok(String::new());
     }
     let site = bc.env.site;

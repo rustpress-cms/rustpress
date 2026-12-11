@@ -377,9 +377,26 @@ pub(super) async fn footnotes(bc: &BlockCtx<'_>) -> Result<String> {
 /// `render_block_core_video()`: width, height and aspect ratio from the attachment's metadata,
 /// so the browser can reserve the space before the video loads.
 pub(super) async fn video(bc: &BlockCtx<'_>) -> Result<String> {
-    let content = bc.content.clone();
-    if !content.contains("<video") {
+    let mut content = bc.content.clone();
+    // 7.2: `stripos()`, so an upper-case tag counts as well.
+    if !content.to_ascii_lowercase().contains("<video") {
         return Ok(content);
+    }
+    // 7.2: an autoplaying video is stopped by the view module for visitors who prefer reduced motion.
+    if let Some(tag) = tags(&content, 0)
+        .into_iter()
+        .find(|t| !t.is_closer && t.name == "video")
+    {
+        let mut editor = TagEditor::from_tag(&content, tag);
+        if editor.get_attribute("autoplay").is_some() {
+            bc.env.with_state(|s| {
+                s.script_modules
+                    .insert("@wordpress/block-library/video/view".to_owned())
+            });
+            editor.set_attribute("data-wp-interactive", "core/video");
+            editor.set_attribute("data-wp-init", "callbacks.stopAutoplay");
+            content = editor.finish();
+        }
     }
     let Some(id) = bc
         .attrs
