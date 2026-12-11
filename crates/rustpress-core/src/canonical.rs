@@ -927,12 +927,7 @@ impl Site {
         }
 
         // Remove trailing slash for robots.txt or sitemap requests.
-        if f.is_robots
-            || q.vars.get("sitemap").is_some_and(|v| !v.is_empty())
-            || q.vars
-                .get("sitemap-stylesheet")
-                .is_some_and(|v| !v.is_empty())
-        {
+        if f.is_robots || q.vars.get("sitemap").is_some_and(|v| !v.is_empty()) {
             rpath = untrailingslashit(&rpath);
         }
 

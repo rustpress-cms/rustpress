@@ -65,7 +65,7 @@ Fehlt ein Plugin, hilft eine [Port-Anfrage](https://github.com/rustpress-cms/rus
 
 ## Geschwindigkeit
 
-Gemessen am 2026-11-30 mit [`dev/bench.sh`](dev/bench.sh) und [`dev/admin-bench.sh`](dev/admin-bench.sh) auf einer Maschine (4 virtuelle Kerne, Intel Xeon 2,1 GHz, Linux): das Referenz-WordPress 7.1.5 im offiziellen Image `wordpress` (Apache, PHP 8.3, Opcache an, kein Seiten-Cache) und der Release-Build von RustPress, beide auf derselben MariaDB 11 mit der kleinen Testseite von `dev/seed.sh`. Auf einer anderen Maschine oder mit einer größeren Seite sehen die Zahlen anders aus; mit den Skripten lässt sich selbst messen.
+Gemessen am 2026-11-30 mit [`dev/bench.sh`](dev/bench.sh) und [`dev/admin-bench.sh`](dev/admin-bench.sh) auf einer Maschine (4 virtuelle Kerne, Intel Xeon 2,1 GHz, Linux): das Referenz-WordPress 7.2 im offiziellen Image `wordpress` (Apache, PHP 8.3, Opcache an, kein Seiten-Cache) und der Release-Build von RustPress, beide auf derselben MariaDB 11 mit der kleinen Testseite von `dev/seed.sh`. Auf einer anderen Maschine oder mit einer größeren Seite sehen die Zahlen anders aus; mit den Skripten lässt sich selbst messen.
 
 | Adresse | WordPress, 1 Client | RustPress, 1 Client | WordPress, 8 Clients | RustPress, 8 Clients |
 |---|---:|---:|---:|---:|
@@ -123,7 +123,7 @@ cp .env.example .env          # Passwort und Adresse eintragen
 docker compose up -d          # legt ./wordpress mit den WordPress-Dateien an
 ```
 
-Compose nimmt das veröffentlichte Image (`ghcr.io/rustpress-cms/rustpress:0.5`) und die Dateien von WordPress 7.1.5, dem Release, dem RustPress folgt; `docker compose build` baut das Image stattdessen aus dem Checkout. Danach die Seite im Browser öffnen und dem Installer folgen. Für eine bestehende Seite zeigt `WORDPRESS_DIR` in `.env` auf ihren WordPress-Ordner, und ihr Datenbank-Dump wird vor dem ersten Start eingespielt:
+Compose nimmt das veröffentlichte Image (`ghcr.io/rustpress-cms/rustpress:0.5`) und die Dateien von WordPress 7.2, dem Release, dem RustPress folgt; `docker compose build` baut das Image stattdessen aus dem Checkout. Danach die Seite im Browser öffnen und dem Installer folgen. Für eine bestehende Seite zeigt `WORDPRESS_DIR` in `.env` auf ihren WordPress-Ordner, und ihr Datenbank-Dump wird vor dem ersten Start eingespielt:
 
 ```sh
 docker compose up -d db

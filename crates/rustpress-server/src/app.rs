@@ -1167,7 +1167,7 @@ async fn page(
     }
     if result.flags.is_sitemap {
         let xml = match site.sitemap(&result).await? {
-            SitemapOutput::Xml(xml) | SitemapOutput::Stylesheet(xml) => Some(xml),
+            SitemapOutput::Xml(xml) => Some(xml),
             SitemapOutput::NotFound => None,
         };
         match xml {

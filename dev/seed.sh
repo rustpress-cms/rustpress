@@ -19,7 +19,9 @@ media_import() {
 
 fresh=0
 if ! wp core is-installed 2>/dev/null; then
-  wp core install --url=http://localhost:8080 --title="RustPress Test" --admin_user=admin --admin_password=admin \
+  # Twenty Twenty-Five, which the fixtures were recorded with, also where the release has another default theme (7.2:
+  # Ipsum); `populate_options()` stores WP_DEFAULT_THEME.
+  wp --exec='define( "WP_DEFAULT_THEME", "twentytwentyfive" );' core install --url=http://localhost:8080 --title="RustPress Test" --admin_user=admin --admin_password=admin \
     --admin_email=admin@example.com --skip-email >/dev/null
   fresh=1
 fi

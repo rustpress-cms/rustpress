@@ -8,7 +8,7 @@
 
 [![CI](https://github.com/rustpress-cms/rustpress/actions/workflows/ci.yml/badge.svg)](https://github.com/rustpress-cms/rustpress/actions/workflows/ci.yml)
 [![License: GPL v2+](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)](LICENSE)
-[![WordPress](https://img.shields.io/badge/WordPress-7.1.5_compatible-21759b.svg?logo=wordpress)](compat/reports)
+[![WordPress](https://img.shields.io/badge/WordPress-7.2_compatible-21759b.svg?logo=wordpress)](compat/reports)
 [![Status](https://img.shields.io/badge/status-experimental-yellow.svg)](#status)
 
 </div>
@@ -83,7 +83,7 @@ The plugins that people need most are ported next: ask for one with a [port requ
 
 ## Compatibility
 
-`rustpress-compat` crawls a reference WordPress 7.1.5 and RustPress side by side and compares status, headers and bodies. Latest runs, made with the release build against the seeded reference (`dev/seed.sh`) on 2026-11-30 ([reports](compat/reports)):
+`rustpress-compat` crawls a reference WordPress 7.2 and RustPress side by side and compares status, headers and bodies. Latest runs, made with the release build against the seeded reference (`dev/seed.sh`) on 2026-11-30 ([reports](compat/reports)):
 
 | Theme | URLs compared | identical | known, documented differences | unexpected |
 |---|---:|---:|---:|---:|
@@ -96,7 +96,7 @@ The runs cover what visitors and API clients see: pages, feeds, sitemaps, the RE
 
 ## Speed
 
-Measured on 2026-11-30 with [`dev/bench.sh`](dev/bench.sh) and [`dev/admin-bench.sh`](dev/admin-bench.sh) on one machine (4 virtual cores, Intel Xeon 2.1 GHz, Linux): the reference WordPress 7.1.5 in the official `wordpress` image (Apache, PHP 8.3, opcache on, no page cache) and the release build of RustPress, both on the same MariaDB 11 with the small test site of `dev/seed.sh`. Numbers from another machine or a larger site will differ; run the scripts to measure your own.
+Measured on 2026-11-30 with [`dev/bench.sh`](dev/bench.sh) and [`dev/admin-bench.sh`](dev/admin-bench.sh) on one machine (4 virtual cores, Intel Xeon 2.1 GHz, Linux): the reference WordPress 7.2 in the official `wordpress` image (Apache, PHP 8.3, opcache on, no page cache) and the release build of RustPress, both on the same MariaDB 11 with the small test site of `dev/seed.sh`. Numbers from another machine or a larger site will differ; run the scripts to measure your own.
 
 | Address | WordPress, 1 client | RustPress, 1 client | WordPress, 8 clients | RustPress, 8 clients |
 |---|---:|---:|---:|---:|
@@ -175,7 +175,7 @@ cp .env.example .env     # set the password and address
 docker compose up -d     # creates ./wordpress with the WordPress files
 ```
 
-Compose takes the released image (`ghcr.io/rustpress-cms/rustpress:0.5`) and the files of WordPress 7.1.5, the release RustPress follows; `docker compose build` builds the image from the checkout instead. Then open the site in the browser and follow the installer. For an existing site, point `WORDPRESS_DIR` in `.env` at its WordPress folder and import its database dump before the first start:
+Compose takes the released image (`ghcr.io/rustpress-cms/rustpress:0.5`) and the files of WordPress 7.2, the release RustPress follows; `docker compose build` builds the image from the checkout instead. Then open the site in the browser and follow the installer. For an existing site, point `WORDPRESS_DIR` in `.env` at its WordPress folder and import its database dump before the first start:
 
 ```sh
 docker compose up -d db
@@ -189,7 +189,7 @@ The site keeps the address stored in the dump (`siteurl` and `home`) and redirec
 
 ## Shared hosting (CGI)
 
-On hosts that only offer Apache with CGI, RustPress runs as a single static binary in `cgi-bin/`. It detects CGI mode by itself (`GATEWAY_INTERFACE`), reads the database settings from `wp-config.php` and takes over the site through `.htaccess`. On an empty webspace the installer downloads WordPress 7.1.5 from wordpress.org (checksum-verified) for the theme files and translations. The binary (`rustpress-<target>`, e.g. `rustpress-x86_64-unknown-linux-musl`) is built by CI and attached to every [release](https://github.com/rustpress-cms/rustpress/releases).
+On hosts that only offer Apache with CGI, RustPress runs as a single static binary in `cgi-bin/`. It detects CGI mode by itself (`GATEWAY_INTERFACE`), reads the database settings from `wp-config.php` and takes over the site through `.htaccess`. On an empty webspace the installer downloads WordPress 7.2 from wordpress.org (checksum-verified) for the theme files and translations. The binary (`rustpress-<target>`, e.g. `rustpress-x86_64-unknown-linux-musl`) is built by CI and attached to every [release](https://github.com/rustpress-cms/rustpress/releases).
 
 Each request starts a new process, so RustPress keeps the theme and WordPress files it reads in `cgi-bin/rustpress-cache.bin` for the next one (a file that changed is read again). Delete it at any time; the next request writes it again.
 
@@ -240,7 +240,7 @@ dev/wp-bump.sh 7.1.5          # set the new version and bring the reference Word
 
 ## Status
 
-RustPress is experimental. It is tested against WordPress 7.1.5 and runs a real site in production, but expect rough edges, and keep a backup of your database and the WordPress files before pointing it at a live site.
+RustPress is experimental. It is tested against WordPress 7.2 and runs a real site in production, but expect rough edges, and keep a backup of your database and the WordPress files before pointing it at a live site.
 
 ## Contributing
 

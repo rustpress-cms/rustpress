@@ -466,11 +466,6 @@ fn rewrite_rules_from(
     if input.blog_public {
         for (regex, query) in [
             (r"^wp-sitemap\.xml$", "index.php?sitemap=index"),
-            (r"^wp-sitemap\.xsl$", "index.php?sitemap-stylesheet=sitemap"),
-            (
-                r"^wp-sitemap-index\.xsl$",
-                "index.php?sitemap-stylesheet=index",
-            ),
             (
                 r"^wp-sitemap-([a-z]+?)-([a-z\d_-]+?)-(\d+?)\.xml$",
                 "index.php?sitemap=$matches[1]&sitemap-subtype=$matches[2]&paged=$matches[3]",

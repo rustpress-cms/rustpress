@@ -65,7 +65,6 @@ const PUBLIC_QUERY_VARS: &[&str] = &[
     "post_format",
     "rest_route",
     "sitemap",
-    "sitemap-stylesheet",
     "sitemap-subtype",
 ];
 
@@ -464,9 +463,7 @@ impl Site {
             r.flags.is_robots = true;
             return Ok(r);
         }
-        if v.get("sitemap").is_some_and(|s| !s.is_empty())
-            || v.get("sitemap-stylesheet").is_some_and(|s| !s.is_empty())
-        {
+        if v.get("sitemap").is_some_and(|s| !s.is_empty()) {
             r.flags.is_sitemap = true;
             return Ok(r);
         }
