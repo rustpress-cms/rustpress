@@ -190,6 +190,77 @@ impl Styles {
         Some(output.join("\n"))
     }
 
+    /// The stylesheets `wp_prefetch_admin_assets()` prefetches for `roots`: the roots and what they
+    /// depend on, without what the current screen has printed or queued (with its dependencies),
+    /// escaped, the right-to-left stylesheets included.
+    pub fn prefetch_hrefs(&self, roots: &[&str]) -> Vec<String> {
+        let expand = |handles: Vec<String>| {
+            let mut expanded: Vec<String> = Vec::new();
+            let mut handles: std::collections::VecDeque<String> = handles.into();
+            while let Some(handle) = handles.pop_front() {
+                if expanded.contains(&handle) {
+                    continue;
+                }
+                let Some(obj) = self.deps.get(&handle) else {
+                    continue;
+                };
+                expanded.push(handle.clone());
+                for dependency in &obj.deps {
+                    if !dependency.is_empty() && !expanded.contains(dependency) {
+                        handles.push_back(dependency.clone());
+                    }
+                }
+            }
+            expanded
+        };
+        let roots = expand(roots.iter().map(|r| (*r).to_owned()).collect());
+        let mut current = expand(self.deps.queue.clone());
+        current.extend(self.deps.done.iter().cloned());
+        let mut out = Vec::new();
+        for handle in roots {
+            if current.contains(&handle) {
+                continue;
+            }
+            let Some(obj) = self.deps.get(&handle) else {
+                continue;
+            };
+            if obj.extra.get("conditional").is_some_and(Extra::truthy) {
+                continue;
+            }
+            // `WP_Styles::get_src()`: an alias has no URL.
+            let Some(src) = obj.src.as_deref().filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let href = self.css_href(src, &obj.ver, &handle);
+            if href.is_empty() {
+                continue;
+            }
+            let mut urls = vec![href.clone()];
+            // `WP_Styles::get_rtl_src()`.
+            if self.text_direction == "rtl"
+                && let Some(rtl) = obj.extra.get("rtl").filter(|r| r.truthy())
+            {
+                let rtl_href = if matches!(rtl, Extra::Bool(_)) || rtl.text() == Some("replace") {
+                    let suffix = obj
+                        .extra
+                        .get("suffix")
+                        .and_then(Extra::text)
+                        .unwrap_or_default();
+                    href.replace(&format!("{suffix}.css"), &format!("-rtl{suffix}.css"))
+                } else {
+                    self.css_href(rtl.text().unwrap_or_default(), &obj.ver, &handle)
+                };
+                if rtl.text() == Some("replace") {
+                    urls = vec![rtl_href];
+                } else {
+                    urls.push(rtl_href);
+                }
+            }
+            out.extend(urls.into_iter().filter(|u| !u.is_empty()));
+        }
+        out
+    }
+
     /// `_css_href()`.
     fn css_href(&self, src: &str, ver: &Ver, handle: &str) -> String {
         let mut src = src.to_owned();
@@ -302,14 +373,10 @@ impl Styles {
                     .get("suffix")
                     .and_then(Extra::text)
                     .unwrap_or_default();
-                self.css_href(&src, &obj.ver, &format!("{handle}-rtl"))
+                self.css_href(&src, &obj.ver, handle)
                     .replace(&format!("{suffix}.css"), &format!("-rtl{suffix}.css"))
             } else {
-                self.css_href(
-                    rtl.text().unwrap_or_default(),
-                    &obj.ver,
-                    &format!("{handle}-rtl"),
-                )
+                self.css_href(rtl.text().unwrap_or_default(), &obj.ver, handle)
             };
             let rtl_tag = format!(
                 "<link rel='{rel}' id='{}-rtl-css'{title} href='{rtl_href}' media='{}' />\n",

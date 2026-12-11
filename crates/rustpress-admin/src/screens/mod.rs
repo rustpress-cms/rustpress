@@ -1262,7 +1262,12 @@ pub async fn render(
                 .unwrap_or_default()
         }));
     }
+    // `wp_is_meta_box_reordering_enabled()`.
+    let meta_box_reordering = common::user_option(ctx, "meta_box_reordering")
+        .await
+        .is_none_or(|v| v != "disabled");
     let chrome_env = ChromeEnv {
+        meta_box_reordering,
         site: env.site,
         loader,
         user: &ctx.user,
@@ -1276,6 +1281,7 @@ pub async fn render(
             view_preview: None,
             command_palette: true,
             site_icon: site_icon(env.site).await,
+            includes: env.loader.includes.clone(),
         },
         stylesheet: env.site.settings.stylesheet.clone(),
         cookie_path: paths(env.site).cookie,
@@ -1296,17 +1302,6 @@ pub async fn render(
         .await
         .unwrap_or_default();
     assets.rest_root = env.site.rest_url("/");
-    if env
-        .db
-        .option("can_compress_scripts")
-        .await
-        .ok()
-        .flatten()
-        .is_none()
-    {
-        assets.compression_test = include_str!("../data/compression_test.html")
-            .replace("@NONCE@", &ctx.create_nonce("update_can_compress_scripts"));
-    }
     // `wp_dequeue_script()` of the plugins.
     for handle in &plugin_assets.dequeue {
         for list in [

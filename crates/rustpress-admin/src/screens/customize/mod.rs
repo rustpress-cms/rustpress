@@ -100,7 +100,7 @@ fn body(ctx: &Ctx<'_>, return_url: &str) -> String {
         buttons.push_str(&format!(
             "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t<button type=\"button\" class=\"{}\" aria-pressed=\"{}\" data-device=\"{device}\">\n\t\t\t\t\t\t\t<span class=\"devices__preview-label\">{}</span>\n\t\t\t\t\t\t</button>\n",
             esc_attr(&class),
-            if active { "1" } else { "" },
+            if active { "true" } else { "false" },
             esc_html(&label)
         ));
     }

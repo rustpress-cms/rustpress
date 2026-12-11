@@ -253,7 +253,7 @@ pub async fn reading(ctx: &Ctx<'_>) -> AdminResponse {
     let front_id = site.options.u64("page_on_front", 0);
     let posts_id = site.options.u64("page_for_posts", 0);
     if on_front == "page" && front_id != 0 && front_id == posts_id {
-        h.push_str(&format!("<div id=\"front-page-warning\" class=\"notice notice-warning inline\"><p>{}</p></div>\n", tr("<strong>Warning:</strong> these pages should not be the same!")));
+        h.push_str(&format!("<div class=\"notice notice-warning inline\" id=\"front-page-warning\"><p>{}</p></div>\n", tr("<strong>Warning:</strong> these pages should not be the same!")));
     }
     h.push_str("\t</fieldset></td>\n</tr>\n");
     h.push_str(&format!(
@@ -268,7 +268,7 @@ pub async fn reading(ctx: &Ctx<'_>) -> AdminResponse {
     ));
     let excerpt = site.options.u64("rss_use_excerpt", 0);
     h.push_str(&format!(
-        "<tr>\n<th scope=\"row\">{} </th>\n<td><fieldset>\n\t<legend class=\"screen-reader-text\"><span>{}</span></legend>\n\t<p>\n\t\t<label><input name=\"rss_use_excerpt\" type=\"radio\" value=\"0\" {}\t/> {}</label><br />\n\t\t<label><input name=\"rss_use_excerpt\" type=\"radio\" value=\"1\" {} /> {}</label>\n\t</p>\n\t<p class=\"description\">\n\t\t{}\t</p>\n</fieldset></td>\n</tr>\n\n",
+        "<tr>\n<th scope=\"row\">{} </th>\n<td><fieldset aria-describedby=\"rss-use-excerpt-description\">\n\t<legend class=\"screen-reader-text\">{}</legend>\n\t<input id=\"rss-use-full-text\" name=\"rss_use_excerpt\" type=\"radio\" value=\"0\" {} />\n\t<label for=\"rss-use-full-text\">{}</label><br />\n\t<input id=\"rss-use-excerpt\" name=\"rss_use_excerpt\" type=\"radio\" value=\"1\" {} />\n\t<label for=\"rss-use-excerpt\">{}</label>\n\t<p class=\"description\" id=\"rss-use-excerpt-description\">\n\t\t{}\t</p>\n</fieldset></td>\n</tr>\n\n",
         tr("For each post in a feed, include"),
         tr("For each post in a feed, include"),
         checked(excerpt == 0),
@@ -279,7 +279,7 @@ pub async fn reading(ctx: &Ctx<'_>) -> AdminResponse {
     ));
     let discouraged = option_is(ctx, "blog_public", "0");
     h.push_str(&format!(
-        "<tr class=\"option-site-visibility\">\n<th scope=\"row\">{title} </th>\n<td><fieldset>\n\t<legend class=\"screen-reader-text\"><span>{title}</span></legend>\n\t<label for=\"blog_public\"><input name=\"blog_public\" type=\"checkbox\" id=\"blog_public\" value=\"0\" {c} />\n\t{label}</label>\n\t<p class=\"description\">{desc}</p>\n</fieldset></td>\n</tr>\n\n</table>\n\n\n",
+        "<tr class=\"option-site-visibility\">\n<th scope=\"row\">{title} </th>\n<td><fieldset>\n\t<legend class=\"screen-reader-text\"><span>{title}</span></legend>\n\t<input name=\"blog_public\" type=\"checkbox\" id=\"blog_public\" aria-describedby=\"option-site-visibility\" value=\"0\" {c} />\n\t<label for=\"blog_public\">{label}</label>\n\t<p id=\"option-site-visibility-description\" class=\"description\">{desc}</p>\n</fieldset></td>\n</tr>\n\n</table>\n\n\n",
         title = tr("Search engine visibility"),
         c = checked(discouraged),
         label = tr("Discourage search engines from indexing this site"),
@@ -614,7 +614,7 @@ pub async fn media(ctx: &Ctx<'_>) -> AdminResponse {
     ));
     h.push_str("</table>\n\n\n");
     h.push_str(&format!(
-        "<h2 id=\"wp-settings-section-uploading-files\" class=\"title\">{}</h2>\n<table class=\"form-table\" role=\"presentation\">\n\t<tr>\n<td class=\"td-full\">\n<label for=\"uploads_use_yearmonth_folders\">\n<input name=\"uploads_use_yearmonth_folders\" type=\"checkbox\" id=\"uploads_use_yearmonth_folders\" value=\"1\"{} />\n\t{}</label>\n</td>\n</tr>\n\n\t</table>\n\n\n",
+        "<h2 id=\"wp-settings-section-uploading-files\" class=\"title\">{}</h2>\n<table class=\"form-table\" role=\"presentation\">\n\t<tr>\n<td colspan=\"2\" class=\"td-full\">\n<label for=\"uploads_use_yearmonth_folders\">\n<input name=\"uploads_use_yearmonth_folders\" type=\"checkbox\" id=\"uploads_use_yearmonth_folders\" value=\"1\"{} />\n\t{}</label>\n</td>\n</tr>\n\n\t</table>\n\n\n",
         tr("Uploading Files"),
         checked(site.options.get("uploads_use_yearmonth_folders").is_some_and(|v| v == "1")),
         tr("Organize my uploads into month- and year-based folders")

@@ -223,6 +223,46 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
     h.push_str("<div class=\"wrap\">\n");
     h.push_str(&format!("<h1>{}</h1>\n", esc_html(&title)));
     h.push_str(&notices_html);
+    // WordPress 7.2: the notices of a confirmed and of a pending change of the administration email.
+    let admin_email = site.options.string("admin_email", "");
+    let new_admin_email = site.options.string("new_admin_email", "");
+    let pending_new_admin_email = !new_admin_email.is_empty() && new_admin_email != admin_email;
+    h.push('\n');
+    if ctx.request.get("admin_email_updated").is_some() {
+        h.push_str(&notices::notice(
+            &format!("<strong>{}</strong>", tr("Administration email updated.")),
+            "success",
+            true,
+            "message",
+            &[],
+            true,
+        ));
+    }
+    let cancel_request_link = format!(
+        " <a href=\"{}\">{}</a>",
+        esc_url(&format!(
+            "{}&_wpnonce={}",
+            ctx.admin_url("options.php?dismiss=new_admin_email"),
+            ctx.create_nonce("dismiss-1-new_admin_email")
+        )),
+        site.trx("Cancel request", "admin email change")
+    );
+    if pending_new_admin_email {
+        let message = rustpress_core::i18n::sprintf(
+            &tr(
+                "The administration email address has not been updated yet. Please check the inbox at %s for a confirmation email.",
+            ),
+            &[&format!("<code>{}</code>", esc_html(&new_admin_email))],
+        );
+        h.push_str(&notices::notice(
+            &format!("{message}{cancel_request_link}"),
+            "info",
+            false,
+            "",
+            &[],
+            true,
+        ));
+    }
     h.push_str(&format!("\n<form method=\"post\" action=\"options.php\" novalidate=\"novalidate\">\n{}\n<table class=\"form-table\" role=\"presentation\">\n\n", ctx.settings_fields("general")));
 
     h.push_str(&format!(
@@ -279,25 +319,18 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
         form_option(ctx, "home")
     ));
 
-    let admin_email = site.options.string("admin_email", "");
     let mut pending = String::new();
-    let new_admin_email = site.options.string("new_admin_email", "");
-    if !new_admin_email.is_empty() && new_admin_email != admin_email {
+    if pending_new_admin_email {
         let message = rustpress_core::i18n::sprintf(
-            &tr("There is a pending change of the admin email to %s."),
+            &tr("There is a pending change of the administration email to %s."),
             &[&format!("<code>{}</code>", esc_html(&new_admin_email))],
         );
-        let dismiss = esc_url(&format!(
-            "{}&_wpnonce={}",
-            ctx.admin_url("options.php?dismiss=new_admin_email"),
-            ctx.create_nonce("dismiss-1-new_admin_email")
-        ));
         pending = notices::notice(
-            &format!("{message} <a href=\"{dismiss}\">{}</a>", tr("Cancel")),
-            "",
+            &format!("{message}{cancel_request_link}"),
+            "info",
             false,
             "",
-            &["updated", "inline"],
+            &["inline"],
             true,
         );
     }

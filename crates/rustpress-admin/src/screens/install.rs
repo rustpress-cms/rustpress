@@ -145,10 +145,14 @@ pub async fn plugin_install(ctx: &Ctx<'_>) -> AdminResponse {
 /// `theme-install.php`.
 pub async fn theme_install(ctx: &Ctx<'_>) -> AdminResponse {
     let tr = |s: &str| ctx.tr(s);
+    // Since WordPress 7.2 the screen is in the Appearance menu with `install_themes`, so `admin.php` refuses it
+    // (`user_can_access_admin_page()`) before the screen's own check.
     if !ctx.can("install_themes") {
-        return super::common::die_plain(
-            ctx,
-            "Sorry, you are not allowed to install themes on this site.",
+        return super::die(
+            ctx.env,
+            403,
+            "WordPress &rsaquo; Error",
+            &ctx.tr("Sorry, you are not allowed to access this page."),
         );
     }
     let baked = super::pages::load(ctx, "theme-install-upload");
@@ -172,7 +176,7 @@ pub async fn theme_install(ctx: &Ctx<'_>) -> AdminResponse {
         file: "theme-install.php".into(),
         content_inline: true,
         parent_file: "themes.php".into(),
-        submenu_file: Some("themes.php".into()),
+        submenu_file: Some("theme-install.php".into()),
         title: tr("Add Themes"),
         help: Some(baked.help),
         ..Default::default()

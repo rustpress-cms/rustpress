@@ -342,15 +342,15 @@ pub async fn form(ctx: &Ctx<'_>, post: &Post) -> AdminResponse {
     }
     let message = match ctx.request.get("message") {
         Some("1" | "4") => format!(
-            "<div id=\"message\" class=\"notice notice-success is-dismissible updated\"><p>{}</p></div>",
+            "<div class=\"notice notice-success is-dismissible updated\" id=\"message\"><p>{}</p></div>",
             tr("Media file updated.")
         ),
         Some("2") => format!(
-            "<div id=\"message\" class=\"notice notice-success is-dismissible updated\"><p>{}</p></div>",
+            "<div class=\"notice notice-success is-dismissible updated\" id=\"message\"><p>{}</p></div>",
             tr("Custom field updated.")
         ),
         Some("3") => format!(
-            "<div id=\"message\" class=\"notice notice-success is-dismissible updated\"><p>{}</p></div>",
+            "<div class=\"notice notice-success is-dismissible updated\" id=\"message\"><p>{}</p></div>",
             tr("Custom field deleted.")
         ),
         _ => String::new(),
@@ -540,8 +540,11 @@ pub async fn form(ctx: &Ctx<'_>, post: &Post) -> AdminResponse {
     // `admin_footer`: the lock dialog, the backup notice and the arguments of the two comment list tables.
     // `_local_storage_notice()` is hooked before `wp_enqueue_media()` prints its templates, the list tables after.
     let notices = super::meta_boxes::edit_footer_notices(ctx, "attachment", 2);
-    let (local_notice, list_args) =
-        notices.split_at(notices.find("<script>list_args").unwrap_or(notices.len()));
+    let (local_notice, list_args) = notices.split_at(
+        notices
+            .find("<script>\nvar list_args")
+            .unwrap_or(notices.len()),
+    );
     let pre_footer = format!(
         "{}{local_notice}",
         super::meta_boxes::post_lock_dialog(ctx, "attachment", &tr("Media"))

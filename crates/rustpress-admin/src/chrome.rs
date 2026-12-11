@@ -152,6 +152,7 @@ fn screen_meta_with(
     tr: &dyn Fn(&str) -> String,
     tr_x: &dyn Fn(&str, &str) -> String,
     nonce: &str,
+    meta_box_reordering: bool,
 ) -> String {
     let empty = Help::default();
     let help = help.unwrap_or(&empty);
@@ -181,10 +182,11 @@ fn screen_meta_with(
         // `render_meta_boxes_preferences()`
         if let Some(boxes) = &options.meta_boxes {
             out.push_str(&format!(
-                "\t\t<fieldset class=\"metabox-prefs\">\n\t\t<legend>{}</legend>\n\t\t<p>\n\t\t\t{}\t\t\t{}\t\t</p>\n\t\t<div class=\"metabox-prefs-container\">\n\t\t",
+                "\t\t<fieldset class=\"metabox-prefs\">\n\t\t<legend>{}</legend>\n\t\t<p>\n\t\t\t{}\t\t\t{}\t\t\t\t\t\t\t{}\t\t\t\t\t</p>\n\t\t<div class=\"metabox-prefs-container\">\n\t\t",
                 tr("Screen elements"),
                 tr("Some screen elements can be shown or hidden by using the checkboxes."),
-                tr("Expand or collapse the elements by clicking on their headings, and arrange them by dragging their headings or by clicking on the up and down arrows.")
+                tr("Expand or collapse the elements by clicking on their headings, and arrange them by dragging their headings or by clicking on the up and down arrows."),
+                tr("Use the setting below to control whether screen elements can be rearranged.")
             ));
             for (id, title, hidden) in boxes {
                 let id = esc_attr(id);
@@ -257,13 +259,29 @@ fn screen_meta_with(
                 tr("Extended view")
             ));
         }
-        // `WP_Screen::$_screen_settings` of the edit screens.
+        // `WP_Screen::$_screen_settings`: since 7.2 the meta box reordering toggle of a screen with
+        // meta boxes, and the full-height editor of the edit screens.
+        let mut additional = String::new();
+        let has_meta_boxes = options.meta_boxes.is_some();
+        if has_meta_boxes {
+            additional.push_str(&format!(
+                "<input class=\"meta-box-reordering-toggle\" name=\"meta-box-reordering\" type=\"checkbox\" id=\"meta-box-reordering\" value=\"enabled\"{} /><label for=\"meta-box-reordering\">{}</label>",
+                if meta_box_reordering { " checked='checked'" } else { "" },
+                tr("Allow screen elements to be rearranged")
+            ));
+        }
         if let Some(expand) = options.editor_expand {
-            out.push_str(&format!(
-                "<fieldset class=\"editor-expand hidden\"><legend>{}</legend><label for=\"editor-expand-toggle\"><input type=\"checkbox\" id=\"editor-expand-toggle\"{} />{}</label></fieldset>",
-                tr("Additional settings"),
+            additional.push_str(&format!(
+                "<span class=\"editor-expand hidden\"><input type=\"checkbox\" id=\"editor-expand-toggle\"{} /><label for=\"editor-expand-toggle\">{}</label></span>",
                 if expand { " checked='checked'" } else { "" },
                 tr("Enable full-height editor and distraction-free functionality.")
+            ));
+        }
+        if !additional.is_empty() {
+            out.push_str(&format!(
+                "<fieldset class=\"metabox-prefs additional-settings-prefs{}\"><legend>{}</legend>{additional}</fieldset>",
+                if has_meta_boxes { "" } else { " editor-expand hidden" },
+                tr("Additional settings")
             ));
         }
         // What plugins append on `screen_settings`.
@@ -391,6 +409,8 @@ pub struct ChromeEnv<'a> {
     pub host: Option<String>,
     /// What `admin_print_styles` prints after the colors: view transitions, emoji styles and the `@font-face` rules.
     pub head_styles: String,
+    /// `wp_is_meta_box_reordering_enabled()`.
+    pub meta_box_reordering: bool,
 }
 
 /// `wp_removable_query_args()`.
@@ -425,6 +445,36 @@ pub(crate) const REMOVABLE_QUERY_ARGS: &[&str] = &[
     "wp-post-new-reload",
 ];
 
+/// The script of `wp_prefetch_admin_assets()` for browsers without `rel=prefetch`.
+pub(crate) const PREFETCH_SCRIPT: &str = "<script>\n( /**\n * Prefetches the page's rel=prefetch links with fetch() in browsers that do not support rel=prefetch.\n *\n * @link https://caniuse.com/link-rel-prefetch\n */\n() => {\n\tif ( document.createElement( 'link' ).relList?.supports?.( 'prefetch' ) ) {\n\t\treturn;\n\t}\n\n\tconst prefetch = () => {\n\t\tfor ( const link of /** @type {NodeListOf<HTMLLinkElement>} */ ( document.querySelectorAll( 'link[rel~=\"prefetch\"][href]' ) ) ) {\n\t\t\tfetch( link.href, { mode: 'no-cors', credentials: 'include', priority: 'low' } )\n\t\t\t\t.then( ( response ) => response.blob() )\n\t\t\t\t.catch( () => {} );\n\t\t}\n\t};\n\n\tconst schedule = () => {\n\t\tif ( 'requestIdleCallback' in window ) {\n\t\t\twindow.requestIdleCallback( prefetch );\n\t\t} else {\n\t\t\tsetTimeout( prefetch, 0 );\n\t\t}\n\t};\n\n\tif ( 'complete' === document.readyState ) {\n\t\tschedule();\n\t} else {\n\t\twindow.addEventListener( 'load', schedule, { once: true } );\n\t}\n} )();\n//# sourceURL=wp_prefetch_admin_assets\n</script>\n";
+
+/// `wp_prefetch_admin_assets()` on an admin screen whose next screen is the block editor: the
+/// editor's stylesheets the current screen does not load, as prefetch links, and the script.
+pub(crate) fn prefetch_admin_assets(styles: &crate::Styles) -> String {
+    let mut seen: Vec<String> = Vec::new();
+    for href in styles.prefetch_hrefs(&[
+        "wp-edit-post",
+        "wp-block-directory",
+        "wp-format-library",
+        "editor-buttons",
+        "media-views",
+        "imgareaselect",
+    ]) {
+        if !seen.contains(&href) {
+            seen.push(href);
+        }
+    }
+    if seen.is_empty() {
+        return String::new();
+    }
+    let mut out: String = seen
+        .iter()
+        .map(|href| format!("<link rel='prefetch' href='{href}' as='style' />\n"))
+        .collect();
+    out.push_str(PREFETCH_SCRIPT);
+    out
+}
+
 /// Extra assets of a screen.
 #[derive(Debug, Clone, Default)]
 pub struct Assets {
@@ -439,10 +489,11 @@ pub struct Assets {
     pub post_header_styles: Vec<String>,
     /// Printed in the head after the scripts (`admin_head`).
     pub head: String,
+    /// `wp_prefetch_admin_assets()` on the Dashboard and the post lists: the block editor is
+    /// the next screen and the user may edit posts of its type.
+    pub prefetch_editor: bool,
     /// `wp_site_icon()`.
     pub site_icon: String,
-    /// `compression_test()`, printed while `can_compress_scripts` is not stored.
-    pub compression_test: String,
     /// `get_rest_url()`: the script loader starts from the address with pretty links.
     pub rest_root: String,
     /// The theme has no `theme.json`: `wp-edit-blocks` needs the layout styles of classic themes.
@@ -475,7 +526,7 @@ pub struct Assets {
     /// The update screens print neither the heartbeat nor the session check (`wp_auth_check_load()`).
     pub no_auth_check: bool,
     /// The page emptied the global `$locale` (options-general.php when the site language is not installed): the
-    /// session check asks for no language.
+    /// session check asks for `en_US`.
     pub empty_locale: bool,
     /// A page of `wp-includes/build/pages` (font library, connectors): started by `@wordpress/boot`.
     pub boot: Option<Boot>,
@@ -920,8 +971,9 @@ fn auth_check_html(env: &ChromeEnv<'_>, assets: &Assets) -> String {
                 if env.secure { "https" } else { "http" }
             ))
         });
+    // WordPress 7.2: an emptied `$locale` reads as `en_US` (`get_locale()`).
     let src = esc_url(&if assets.empty_locale {
-        format!("{login_url}?interim-login=1&wp_lang")
+        format!("{login_url}?interim-login=1&wp_lang=en_US")
     } else {
         format!("{login_url}?interim-login=1&wp_lang={}", site.locale())
     });
@@ -1041,13 +1093,10 @@ fn customize_document(env: &ChromeEnv<'_>, assets: &Assets, parts: &CustomizePar
     for handle in assets.styles.iter().chain(&assets.plugin_core_styles) {
         styles.enqueue(handle);
     }
-    let mut admin_styles = styles.print_admin_styles(true);
-    // `colors` follows the concatenated stylesheets; the inline styles of `admin_enqueue_scripts`, the plugins' and the
-    // emoji styles come before those of the block editor, the theme's after the custom properties.
-    let colors = format!(
-        "<link rel='stylesheet' id='colors-css' href='{}/wp-admin/css/colors/modern/colors.min.css?ver={}' media='all' />\n",
-        env.loader.site_url, env.loader.version
-    );
+    admin_color_styles(env, &mut styles);
+    let mut admin_styles = styles.print_admin_styles(false);
+    // The inline styles of `admin_enqueue_scripts`, the plugins' and the emoji styles come before those of the block
+    // editor, the theme's after the custom properties.
     let head_styles = match env
         .head_styles
         .split_once("<style id=\"wp-emoji-styles-inline-css\">")
@@ -1058,8 +1107,6 @@ fn customize_document(env: &ChromeEnv<'_>, assets: &Assets, parts: &CustomizePar
         ),
         _ => env.head_styles.clone(),
     };
-    let first_line = admin_styles.find('\n').map_or(0, |at| at + 1);
-    admin_styles.insert_str(first_line, &colors);
     let editor_marker = "<style id=\"global-styles-css-custom-properties-inline-css\">";
     let head_styles = if parts.admin_hooks {
         head_styles
@@ -1185,15 +1232,15 @@ fn customize_document(env: &ChromeEnv<'_>, assets: &Assets, parts: &CustomizePar
         }
     }
     script_translations(env, &mut scripts);
-    let head_scripts = scripts.print_head_scripts(true);
+    let head_scripts = scripts.print_head_scripts(false);
     for handle in &assets.post_header_styles {
         styles.enqueue(handle);
     }
-    let footer_styles = styles.print_admin_styles(true);
+    let footer_styles = styles.print_admin_styles(false);
     for handle in &assets.post_header_scripts {
         scripts.enqueue(handle);
     }
-    let footer_scripts = scripts.print_footer_scripts(true);
+    let footer_scripts = scripts.print_footer_scripts(false);
 
     let rtl = site.is_rtl();
     let language = if rtl {
@@ -1303,6 +1350,40 @@ fn script_translations(env: &ChromeEnv<'_>, scripts: &mut crate::scripts::Script
     }
 }
 
+/// The `addLoadEvent()` of `admin-header.php` (WordPress 7.2), as `wp_print_inline_script_tag()` prints it.
+const ADD_LOAD_EVENT: &str = "<script>\nfunction addLoadEvent( func ) {\n\tif ( typeof jQuery !== 'undefined' ) {\n\t\tjQuery( function () {\n\t\t\tfunc();\n\t\t} );\n\t} else if ( typeof wpOnload !== 'function' ) {\n\t\twindow.wpOnload = func;\n\t} else {\n\t\tconst oldOnload = window.wpOnload;\n\t\twindow.wpOnload = function () {\n\t\t\toldOnload();\n\t\t\tfunc();\n\t\t};\n\t}\n}\n</script>\n";
+
+/// `wp_json_encode( $value, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES )`.
+fn json_hex_tag(value: &serde_json::Value) -> String {
+    rustpress_blocks::php_json::encode_with(
+        value,
+        rustpress_blocks::php_json::Flags {
+            unescaped_slashes: true,
+            unescaped_unicode: false,
+        },
+    )
+    .replace('<', "\\u003C")
+    .replace('>', "\\u003E")
+}
+
+/// `wp_style_loader_src()` for `colors` (the scheme `modern`) and the inline CSS of `wp-view-transitions-admin`
+/// (`wp_get_view_transitions_admin_css()`): in WordPress 7.2 both print in the order of the queue.
+fn admin_color_styles(
+    env: &ChromeEnv<'_>,
+    styles: &mut rustpress_theme::script_loader::styles::Styles,
+) {
+    if let Some(colors) = styles.deps.get_mut("colors") {
+        colors.src = Some("/wp-admin/css/colors/modern/colors.min.css".to_owned());
+    }
+    if let Some(root) = env.loader.includes.parent() {
+        let css =
+            rustpress_core::files::read_string(&root.join("wp-admin/css/view-transitions.min.css"));
+        if !css.is_empty() && styles.is_registered("wp-view-transitions-admin") {
+            styles.add_inline_style("wp-view-transitions-admin", &css);
+        }
+    }
+}
+
 pub fn render(env: &ChromeEnv<'_>, screen: &Screen, content: &str, assets: &Assets) -> String {
     if let Some(parts) = &assets.customize {
         return customize_document(env, assets, parts);
@@ -1365,6 +1446,7 @@ pub fn render(env: &ChromeEnv<'_>, screen: &Screen, content: &str, assets: &Asse
             .deps
             .add_dep("wp-edit-blocks", "wp-editor-classic-layout-styles");
     }
+    admin_color_styles(env, &mut styles);
     for handle in [
         "dashicons",
         "admin-bar",
@@ -1386,11 +1468,17 @@ pub fn render(env: &ChromeEnv<'_>, screen: &Screen, content: &str, assets: &Asse
         "wp-base-styles",
         "wp-tooltip",
         "buttons",
+        "colors",
+        "wp-view-transitions-admin",
         "wp-auth-check",
         "wp-theme",
         "wp-components",
         "wp-commands",
     ] {
+        // `admin-header.php` enqueues the view transitions only for screens with the admin menu.
+        if handle == "wp-view-transitions-admin" && request_frame {
+            continue;
+        }
         // `wp_iframe()` runs before the sign-in check enqueues its styles.
         if handle == "wp-auth-check" && screen.frame_media_styles {
             styles.enqueue("buttons");
@@ -1446,11 +1534,13 @@ pub fn render(env: &ChromeEnv<'_>, screen: &Screen, content: &str, assets: &Asse
             styles.deps.done.push(handle.clone());
         }
     }
-    let admin_styles = styles.print_admin_styles(true);
-    let colors = format!(
-        "<link rel='stylesheet' id='colors-css' href='{}/wp-admin/css/colors/modern/colors.min.css?ver={version}' media='all' />\n",
-        env.loader.site_url
-    );
+    // WordPress 7.2 no longer concatenates scripts and styles.
+    let admin_styles = styles.print_admin_styles(false);
+    let prefetch = if assets.prefetch_editor && !request_frame {
+        prefetch_admin_assets(&styles)
+    } else {
+        String::new()
+    };
 
     // Scripts of the head (`utils` with `userSettings`).
     let mut scripts = default_scripts(&loader);
@@ -1656,16 +1746,16 @@ pub fn render(env: &ChromeEnv<'_>, screen: &Screen, content: &str, assets: &Asse
         scripts.enqueue(handle);
     }
     script_translations(env, &mut scripts);
-    let head_scripts = scripts.print_head_scripts(true);
+    let head_scripts = scripts.print_head_scripts(false);
     // What the page enqueues after the head is printed comes with the footer.
     for handle in &assets.post_header_styles {
         styles.enqueue(handle);
     }
-    let footer_styles = styles.print_admin_styles(true);
+    let footer_styles = styles.print_admin_styles(false);
     for handle in &assets.post_header_scripts {
         scripts.enqueue(handle);
     }
-    let footer_scripts = scripts.print_footer_scripts(true);
+    let footer_scripts = scripts.print_footer_scripts(false);
 
     let mut classes = vec![
         "wp-admin".to_owned(),
@@ -1720,6 +1810,9 @@ pub fn render(env: &ChromeEnv<'_>, screen: &Screen, content: &str, assets: &Asse
     classes.push("no-customize-support".to_owned());
     classes.push("svg".to_owned());
     classes.extend(screen.body_classes.iter().cloned());
+    if !env.meta_box_reordering {
+        classes.push("meta-box-reordering-disabled".to_owned());
+    }
     classes.push(format!(
         "wp-theme-{}",
         rustpress_core::formatting::sanitize_html_class(&env.stylesheet)
@@ -1763,7 +1856,7 @@ pub fn render(env: &ChromeEnv<'_>, screen: &Screen, content: &str, assets: &Asse
             assets,
             &FramePage {
                 admin_styles: &admin_styles,
-                colors: &colors,
+                colors: "",
                 head_scripts: &head_scripts,
                 footer_styles: &footer_styles,
                 footer_scripts: &footer_scripts,
@@ -1777,18 +1870,30 @@ pub fn render(env: &ChromeEnv<'_>, screen: &Screen, content: &str, assets: &Asse
         "<!DOCTYPE html>\n<html class=\"wp-toolbar\"\n\t{}>\n<head>\n<meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\" />\n\t<title>{title}</title>\n",
         if rtl { format!("dir=\"rtl\" lang=\"{}\"", esc_attr(&site.language_tag())) } else { format!("lang=\"{}\"", esc_attr(&site.language_tag())) }
     ));
+    // WordPress 7.2 prints these through `wp_print_inline_script_tag()`, the globals as JSON.
+    out.push_str(ADD_LOAD_EVENT);
+    let mut globals = serde_json::Map::new();
+    globals.insert("ajaxurl".into(), ajax_path.to_string().into());
+    globals.insert("pagenow".into(), pagenow.to_string().into());
+    globals.insert("typenow".into(), screen.typenow().to_string().into());
+    globals.insert(
+        "adminpage".into(),
+        screen
+            .hook_suffix
+            .clone()
+            .unwrap_or_else(|| page.to_owned() + "-php")
+            .into(),
+    );
+    globals.insert("thousandsSeparator".into(), thousands.0.to_string().into());
+    globals.insert("decimalPoint".into(), thousands.1.to_string().into());
+    globals.insert("isRtl".into(), i32::from(rtl).into());
     out.push_str(&format!(
-        "<script>\naddLoadEvent = function(func){{if(typeof jQuery!=='undefined')jQuery(function(){{func();}});else if(typeof wpOnload!=='function'){{wpOnload=func;}}else{{var oldonload=wpOnload;wpOnload=function(){{oldonload();func();}}}}}};\nvar ajaxurl = '{ajax_path}',\n\tpagenow = '{pagenow}',\n\ttypenow = '{}',\n\tadminpage = '{}',\n\tthousandsSeparator = '{}',\n\tdecimalPoint = '{}',\n\tisRtl = {};\n</script>\n",
-        screen.typenow(),
-        screen.hook_suffix.clone().unwrap_or_else(|| page.to_owned() + "-php"),
-        thousands.0,
-        thousands.1,
-        i32::from(rtl)
+        "<script>\nObject.assign( window, {} );\n</script>\n",
+        json_hex_tag(&serde_json::Value::Object(globals))
     ));
     out.push_str(&assets.plugin_print_styles);
     out.push_str(&admin_styles);
     out.push_str(&assets.theme_styles);
-    out.push_str(&colors);
     let head_styles = match env
         .head_styles
         .split_once("<style id=\"wp-emoji-styles-inline-css\">")
@@ -1819,12 +1924,17 @@ pub fn render(env: &ChromeEnv<'_>, screen: &Screen, content: &str, assets: &Asse
     out.push_str(&assets.head_early);
     out.push_str(&head_scripts);
     out.push_str(&assets.plugin_admin_head);
+    // `wp_print_view_transitions_render_blocking_link()` on `admin_head`, after the view transitions were printed.
+    if !request_frame {
+        out.push_str("<link rel=\"expect\" href=\"#wpcontent\" blocking=\"render\" media=\"(prefers-reduced-motion: no-preference)\">\n");
+    }
     out.push_str("<script>var _wpColorScheme = {\"icons\":{\"base\":\"#f3f1f1\",\"focus\":\"#fff\",\"current\":\"#fff\"}};</script>\n");
     out.push_str(&format!(
         "\t<link id=\"wp-admin-canonical\" rel=\"canonical\" href=\"{}\" />\n\t<script>\n\t\tif ( window.history.replaceState ) {{\n\t\t\twindow.history.replaceState( null, null, document.getElementById( 'wp-admin-canonical' ).href + window.location.hash );\n\t\t}}\n\t</script>\n\t{}<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0\">",
         esc_url(&canonical),
         assets.site_icon
     ));
+    out.push_str(&prefetch);
     out.push_str(&assets.head);
     // The scripts of `admin_head` end with the indentation of their closing `<?php`.
     out.push_str(if assets.head.is_empty() {
@@ -1836,7 +1946,7 @@ pub fn render(env: &ChromeEnv<'_>, screen: &Screen, content: &str, assets: &Asse
         "<body class=\"{}\">\n",
         esc_attr(&classes.join(" "))
     ));
-    out.push_str("<script>\n\tdocument.body.className = document.body.className.replace('no-js','js');\n</script>\n\n");
+    out.push_str("<script>\ndocument.body.className = document.body.className.replace( 'no-js', 'js' );\n</script>\n");
     // Only who may customize the site gets the script (`wp_admin_bar_customize_menu()`).
     if env.user.can("edit_theme_options") {
         out.push_str(crate::adminbar::CUSTOMIZE_SUPPORT_SCRIPT);
@@ -1851,6 +1961,7 @@ pub fn render(env: &ChromeEnv<'_>, screen: &Screen, content: &str, assets: &Asse
     ));
     out.push_str(&env.menu.render(
         site,
+        &env.loader.includes,
         &screen.file,
         &parent_file,
         submenu_file.as_deref(),
@@ -1874,7 +1985,15 @@ pub fn render(env: &ChromeEnv<'_>, screen: &Screen, content: &str, assets: &Asse
                 .map(|n| n("screen-options-nonce"))
                 .unwrap_or_default();
             let tr_x = |text: &str, context: &str| env.site.trx(text, context);
-            let mut meta = screen_meta_with(site, help.as_ref(), Some(options), &tr, &tr_x, &nonce);
+            let mut meta = screen_meta_with(
+                site,
+                help.as_ref(),
+                Some(options),
+                &tr,
+                &tr_x,
+                &nonce,
+                env.meta_box_reordering,
+            );
             if screen.content_inline && meta.ends_with("\t\t\n") {
                 meta.pop();
             }
@@ -1949,10 +2068,6 @@ pub fn render(env: &ChromeEnv<'_>, screen: &Screen, content: &str, assets: &Asse
         ));
     }
     out.push_str(&assets.footer);
-    if !assets.compression_test.is_empty() {
-        out.push_str(&assets.compression_test);
-        out.push('\t');
-    }
-    out.push_str("\n<div class=\"clear\"></div></div><!-- wpwrap -->\n<script>if(typeof wpOnload==='function')wpOnload();</script>\n</body>\n</html>\n");
+    out.push_str("\n<div class=\"clear\"></div></div><!-- wpwrap -->\n<script>\nif ( typeof wpOnload === 'function' ) {\n\twpOnload();\n}\n</script>\n</body>\n</html>\n");
     out
 }

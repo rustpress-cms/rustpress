@@ -563,27 +563,15 @@ async fn admin_route(
     {
         return Ok(visitor_ajax(app, request).await);
     }
-    if !(is_login || is_styles || is_scripts || admin_file.is_some()) || app.writer.is_none() {
+    // `load-styles.php` and `load-scripts.php` answer without WordPress, also on a read-only site.
+    if is_styles || is_scripts {
+        return Ok(crate::admin::concatenation_gone(is_styles));
+    }
+    if !(is_login || admin_file.is_some()) || app.writer.is_none() {
         return Err(request);
     }
     let loaded = app.current().await;
     let query = request.uri().query().unwrap_or("").to_owned();
-    if is_styles {
-        return Ok(crate::admin::load_styles(
-            &loaded,
-            &app.config,
-            &query,
-            request.headers(),
-        ));
-    }
-    if is_scripts {
-        return Ok(crate::admin::load_scripts(
-            &loaded,
-            &app.config,
-            &query,
-            request.headers(),
-        ));
-    }
     let post = request.method() == Method::POST;
     if !post && !matches!(*request.method(), Method::GET | Method::HEAD) {
         return Err(request);

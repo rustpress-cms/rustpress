@@ -7,6 +7,7 @@ use rustpress_core::urls::add_query_arg;
 use rustpress_db::Term;
 
 use super::common::{dropdown_terms, forbidden_heading, read_only};
+use super::notices;
 use super::{AdminResponse, Ctx, redirect, render};
 use crate::chrome::{Assets, Help, HelpTab, Screen};
 use crate::content::{Content, TermData};
@@ -42,6 +43,7 @@ pub struct TaxLabels {
     pub parent_item: String,
     pub items_list: String,
     pub items_list_navigation: String,
+    pub back_to_items: String,
 }
 
 impl TaxLabels {
@@ -56,6 +58,7 @@ impl TaxLabels {
             parent_item: site.tr("Parent Category"),
             items_list: pick("Tags list", "Categories list"),
             items_list_navigation: pick("Tags list navigation", "Categories list navigation"),
+            back_to_items: pick("&larr; Go to Tags", "&larr; Go to Categories"),
         }
     }
 }
@@ -867,11 +870,18 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
         .filter(|m| *m > 0 && *m < messages.len());
     if let Some(code) = code {
         let error = request.get("error").is_some() || code == 4 || code == 5;
-        h.push_str(&format!(
-            "<div id=\"message\" class=\"{} notice is-dismissible\"><p>{}</p></div>\n",
-            if error { "notice-error" } else { "updated" },
-            messages[code]
-        ));
+        // `wp_admin_notice()` with the class `error` or `updated`.
+        h.push_str(
+            notices::notice(
+                &messages[code],
+                "",
+                true,
+                "message",
+                &[if error { "error" } else { "updated" }],
+                true,
+            )
+            .trim_end_matches('\n'),
+        );
     }
     h.push_str("<div id=\"ajax-response\"></div>\n\n");
     h.push_str(&format!(
@@ -1090,11 +1100,35 @@ pub async fn edit_page(ctx: &Ctx<'_>) -> AdminResponse {
     {
         let list = messages(ctx, &info);
         if let Some(text) = list.get(code) {
-            let error = request.get("error").is_some() || code == 5;
-            h.push_str(&format!(
-                "<div id=\"message\" class=\"{} notice is-dismissible\"><p>{text}</p></div>\n",
-                if error { "notice-error" } else { "updated" }
-            ));
+            // `wp_admin_notice()` of edit-tag-form.php, with the link back to the list.
+            let kind = if request.get("error").is_some() {
+                "error"
+            } else {
+                "success"
+            };
+            let mut message = format!("<p><strong>{text}</strong></p>");
+            let referer = ["action", "message", "tag_ID"].iter().fold(
+                rustpress_core::formatting::esc_url_raw(
+                    request.get("wp_http_referer").unwrap_or_default(),
+                ),
+                |url, arg| rustpress_core::urls::remove_query_arg(&url, arg),
+            );
+            if !referer.is_empty() {
+                let fallback = ctx.admin_url(&format!("term.php?taxonomy={}", info.name));
+                message.push_str(&format!(
+                    "<p><a href=\"{}\">{}</a></p>",
+                    esc_url(&crate::login::validate_redirect(
+                        site,
+                        &rustpress_core::formatting::esc_url_raw(&referer),
+                        &fallback
+                    )),
+                    esc_html(&info.labels.back_to_items)
+                ));
+            }
+            h.push_str(
+                notices::notice(&message, kind, false, "message", &[], false)
+                    .trim_end_matches('\n'),
+            );
         }
     }
     let original = request.get("wp_http_referer").unwrap_or_default();

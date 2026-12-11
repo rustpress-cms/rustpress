@@ -126,7 +126,7 @@ is done; see HISTORY.md.
    and machine; the plugin modules as a table).
 
 **WordPress 7.2 (issue #121)**, on the long-lived branch `wp-7.2`, in parts: the front end (random content, blocks
-and block supports, global styles, scripts; done), `wp_kses()` on the HTML API (PR #123), the administration, the
+and block supports, global styles, scripts; done), `wp_kses()` on the HTML API (PR #123), the administration (done), the
 new REST APIs (abilities, entity fields; PR #124), then the fixtures, a compat run and the merge into `main`. Not
 followed yet on the front end (no seeded content or core block uses them):
 - the Interactivity API's `data-wp-html` directive and the namespace stack of islands;
@@ -134,6 +134,14 @@ followed yet on the front end (no seeded content or core block uses them):
   in theme.json states, and its preset validation;
 - the `reaction` comment type of `get_avatar()`;
 - the overlay and viewport layouts of a navigation with a custom overlay (already incomplete in 7.1.5).
+
+Not followed yet in the administration:
+- the client-side media pipeline (the `Document-Isolation-Policy` header for Chromium 137 and later, the scripts
+  `media-frame-upload`/`media-new-upload`);
+- `edit.php` and `edit-tags.php` keep their message arguments (`trashed`, `message`, ...) in the referer field and
+  the sort and page links, where WordPress removes them from `$_SERVER['REQUEST_URI']` first (already in 7.1.5);
+- `wp_get_auto_update_message()` for themes in a VCS checkout or without write access.
+RustPress has no database upgrade, so 7.2's removal of the option `can_compress_scripts` does not apply.
 
 After the launch: phase 4 of the review (below), saving in the Customizer, a language per request, and what the
 port requests ask for.

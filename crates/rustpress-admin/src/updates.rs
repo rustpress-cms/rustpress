@@ -77,7 +77,8 @@ pub async fn counts(site: &Site, wp_root: Option<&std::path::Path>) -> UpdateCou
         counts.themes = entries(field(&themes, "response")) as u64;
         translations += entries(field(&themes, "translations"));
     }
-    counts.translations = u64::from(translations > 0);
+    // WordPress 7.2 counts every translation update (before, any number counted as one).
+    counts.translations = translations as u64;
     counts
 }
 

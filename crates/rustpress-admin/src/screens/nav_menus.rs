@@ -12,7 +12,7 @@ use rustpress_db::{Order, OrderBy, Post, PostQuery, Term};
 use serde_json::json;
 
 use super::meta_boxes::submit_button;
-use super::notices::notice;
+use super::notices::get_notice as notice;
 use super::{AdminResponse, Ctx, die, redirect, render};
 use crate::chrome::{Assets, Help, HelpTab, Screen, ScreenOptions};
 use crate::content::{Content, MenuItemData, PostData};

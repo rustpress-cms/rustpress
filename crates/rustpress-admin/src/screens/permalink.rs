@@ -8,7 +8,7 @@ use rustpress_core::OrLog;
 use rustpress_core::formatting::{esc_attr, esc_html, esc_url};
 use rustpress_core::i18n::sprintf;
 use rustpress_core::rewrite_gen::{
-    RewriteInput, random_base, rewrite_rules, serialize_rules, taxonomy_base,
+    RewriteInput, random_base_for, rewrite_rules, serialize_rules, taxonomy_base,
 };
 use rustpress_phpser::{Key, Value};
 
@@ -117,10 +117,19 @@ async fn save(ctx: &Ctx<'_>) -> Option<AdminResponse> {
         };
     }
 
-    let random = random_base(site, &structure).await.unwrap_or_else(|e| {
-        tracing::warn!("random base: {e}");
-        ("random".to_owned(), false)
-    });
+    // `wp_is_random_content_redirect_enabled()` is true without plugins.
+    let old_random_base = site.options.string("wp_random_base", "");
+    let random_option = match request.post_field("wp_random_base") {
+        Some("") => String::new(),
+        Some(base) => sanitize(&rooted(base)),
+        None => old_random_base.clone(),
+    };
+    let random = random_base_for(site, &structure, &random_option)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!("random base: {e}");
+            ("random".to_owned(), false)
+        });
     let home = site.settings.home.trim_end_matches('/');
     let input = RewriteInput {
         permalink_structure: &structure,
@@ -156,6 +165,13 @@ async fn save(ctx: &Ctx<'_>) -> Option<AdminResponse> {
     }
     if old_tag_base != tag_base {
         writer.update_option("tag_base", &tag_base).await.or_log();
+    }
+    // `WP_Rewrite::set_random_base()`.
+    if old_random_base != random_option {
+        writer
+            .update_option("wp_random_base", &random_option)
+            .await
+            .or_log();
     }
     writer
         .update_option("rewrite_rules", &serialized)
@@ -269,11 +285,15 @@ async fn settings_errors(ctx: &Ctx<'_>) -> String {
                 .unwrap_or_default()
                 .to_owned()
         };
-        let kind = match field("type").as_str() {
-            "updated" => "success".to_owned(),
-            other => other.to_owned(),
-        };
-        out.push_str(&format!("<div id='setting-error-{}' class='notice notice-{kind} settings-error is-dismissible'> \n<p><strong>{}</strong></p></div> \n", field("code"), field("message")));
+        out.push_str(&super::notices::render_settings_errors(
+            &[super::notices::SettingsError {
+                setting: field("setting"),
+                code: field("code"),
+                message: field("message"),
+                kind: field("type"),
+            }],
+            false,
+        ));
     }
     out
 }
@@ -300,6 +320,7 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
     let permalink_structure = site.options.string("permalink_structure", "");
     let category_base = taxonomy_base(&site.options.string("category_base", ""));
     let tag_base = taxonomy_base(&site.options.string("tag_base", ""));
+    let random_base = taxonomy_base(&site.options.string("wp_random_base", ""));
     let home = site.settings.home.trim_end_matches('/').to_owned();
     let url_base = home.clone();
     let today = rustpress_core::datetime::SiteTimezone::utc();
@@ -415,11 +436,13 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
     h.push_str(&sprintf(&tr("If you like, you may enter custom structures for your category and tag URLs here. For example, using <code>topics</code> as your category base would make your category links like <code>%s/topics/uncategorized/</code>. If you leave these blank the defaults will be used."), &[&url_base]));
     h.push_str("</p>\n\n<table class=\"form-table\" role=\"presentation\">\n");
     h.push_str(&format!(
-        "\t<tr>\n\t\t<th>\n\t\t\t<label for=\"category_base\">\n\t\t\t\t{category}\t\t\t</label>\n\t\t</th>\n\t\t<td>\n\t\t\t\t\t<input name=\"category_base\" id=\"category_base\" type=\"text\"\n\t\t\t\tvalue=\"{category_base}\" class=\"regular-text code\"\n\t\t\t/>\n\t\t\t\t</td>\n\t</tr>\n\t<tr>\n\t\t<th>\n\t\t\t<label for=\"tag_base\">{tag}</label>\n\t\t</th>\n\t\t<td>\n\t\t\t\t\t<input name=\"tag_base\" id=\"tag_base\" type=\"text\"\n\t\t\t\tvalue=\"{tag_base}\" class=\"regular-text code\"\n\t\t\t/>\n\t\t\t\t</td>\n\t</tr>\n\t</table>\n\n\n{submit}</form>\n\n\t\t\t\t\n</div><!-- .wrap -->\n\n",
+        "\t<tr>\n\t\t<th>\n\t\t\t<label for=\"category_base\">\n\t\t\t\t{category}\t\t\t</label>\n\t\t</th>\n\t\t<td>\n\t\t\t\t\t<input name=\"category_base\" id=\"category_base\" type=\"text\"\n\t\t\t\tvalue=\"{category_base}\" class=\"regular-text code\"\n\t\t\t/>\n\t\t\t\t</td>\n\t</tr>\n\t<tr>\n\t\t<th>\n\t\t\t<label for=\"tag_base\">{tag}</label>\n\t\t</th>\n\t\t<td>\n\t\t\t\t\t<input name=\"tag_base\" id=\"tag_base\" type=\"text\"\n\t\t\t\tvalue=\"{tag_base}\" class=\"regular-text code\"\n\t\t\t/>\n\t\t\t\t</td>\n\t</tr>\n\t\t<tr>\n\t\t<th>\n\t\t\t<label for=\"wp_random_base\">\n\t\t\t\t{random}\t\t\t</label>\n\t\t</th>\n\t\t<td>\n\t\t\t\t\t<input name=\"wp_random_base\" id=\"wp_random_base\" type=\"text\"\n\t\t\t\tvalue=\"{random_base}\" class=\"regular-text code\"\n\t\t\t/>\n\t\t\t\t</td>\n\t</tr>\n\t\t</table>\n\n\n{submit}</form>\n\n\t\t\t\t\n</div><!-- .wrap -->\n\n",
         category = tr("Category base"),
         category_base = esc_attr(&category_base),
         tag = tr("Tag base"),
         tag_base = esc_attr(&tag_base),
+        random = tr("Random base"),
+        random_base = esc_attr(&random_base),
         submit = super::common::submit(ctx)
     ));
 

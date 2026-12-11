@@ -889,8 +889,23 @@ pub async fn random_base(
     site: &crate::Site,
     permalink_structure: &str,
 ) -> crate::Result<(String, bool)> {
+    random_base_for(
+        site,
+        permalink_structure,
+        &site.options.string("wp_random_base", ""),
+    )
+    .await
+}
+
+/// [`random_base`] with the stored value of the option `wp_random_base` given, for the
+/// Permalinks screen, which flushes the rules with the value it is about to save.
+pub async fn random_base_for(
+    site: &crate::Site,
+    permalink_structure: &str,
+    option: &str,
+) -> crate::Result<(String, bool)> {
     // `get_option( 'wp_random_base' )` with the filter `_wp_filter_taxonomy_base()`.
-    let custom = taxonomy_base(&site.options.string("wp_random_base", ""));
+    let custom = taxonomy_base(option);
     let base = if custom.is_empty() {
         let translated = site.trx("random", "random content permalink base");
         if translated.is_empty() {

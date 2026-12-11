@@ -262,7 +262,7 @@ async fn preload(
         ));
     }
     paths.push(("GET".into(), "/wp/v2/block-patterns/categories".into()));
-    paths.push(("GET".into(), "/?_fields=description,gmt_offset,home,image_max_bit_depth,image_sizes,image_size_threshold,image_strip_meta,name,site_icon,site_icon_url,site_logo,timezone_string,url,page_for_posts,page_on_front,show_on_front".into()));
+    paths.push(("GET".into(), "/?_fields=description,generate_animated_image_subsizes,gmt_offset,home,image_max_bit_depth,image_sizes,image_size_threshold,image_strip_meta,name,site_icon,site_icon_url,site_logo,timezone_string,url,page_for_posts,page_on_front,show_on_front".into()));
     let mut lookup = if post.post_type == "page" {
         "page".to_owned()
     } else {
@@ -282,15 +282,14 @@ async fn preload(
     ));
     paths.push(("GET".into(), "/wp/v2/taxonomies?context=edit".into()));
     paths.push(("OPTIONS".into(), format!("/wp/v2/{base}")));
-    if site.post_type_supports(&post.post_type, "author") && post.post_author > 0 {
-        paths.push((
-            "GET".into(),
-            format!(
-                "/wp/v2/users/{}?context=view&_fields=id,name",
-                post.post_author
-            ),
-        ));
-    }
+    // 7.2: the form config of the post summary; the author is no longer preloaded.
+    paths.push((
+        "GET".into(),
+        format!(
+            "/wp/v2/view-config?kind=postType&name={}&_fields=form",
+            post.post_type
+        ),
+    ));
     preload_paths(ctx, paths).await
 }
 
@@ -798,7 +797,17 @@ pub(super) async fn editor_settings(
     settings.insert("alignWide".into(), json!(false));
     settings.insert("allowedBlockTypes".into(), json!(true));
     settings.insert("allowedMimeTypes".into(), Value::Object(mimes));
-    settings.insert("defaultEditorStyles".into(), get("defaultEditorStyles"));
+    // 7.2: attach media on save only while attachment pages are off.
+    let attachment_pages = site
+        .options
+        .get("wp_attachment_pages_enabled")
+        .is_some_and(|v| !v.is_empty() && v != "0");
+    settings.insert("autoAttachMediaEnabled".into(), json!(!attachment_pages));
+    // 7.2: a fixed stylesheet instead of `default-editor-styles.css`.
+    settings.insert(
+        "defaultEditorStyles".into(),
+        json!([{"css": "body{font-family:-apple-system,system-ui,\"Segoe UI\",Roboto,Oxygen-Sans,Ubuntu,Cantarell,\"Helvetica Neue\",sans-serif;font-size:18px;line-height:1.5;--wp--style--block-gap:2em}p{line-height:1.8}"}]),
+    );
     settings.insert("blockCategories".into(), block_categories(ctx));
     settings.insert("isRTL".into(), json!(site.is_rtl()));
     let default_size = site.options.string("image_default_size", "");
@@ -1171,7 +1180,8 @@ pub(super) fn editor_head_styles(ctx: &Ctx<'_>, assets: &mut Assets) {
     let env = ctx.env;
     for _ in 0..2 {
         for code in env.theme.registered_block_style_inline_styles() {
-            assets.inline_styles.push(("wp-edit-blocks".into(), code));
+            // `enqueue_block_styles_assets()`: the default handle `wp-block-library`.
+            assets.inline_styles.push(("wp-block-library".into(), code));
         }
     }
     let global = rustpress_theme::global_styles::GlobalStyles::new(&env.theme.json, env.registry)
@@ -1406,7 +1416,7 @@ pub async fn render_editor(ctx: &Ctx<'_>, post: &Post, info: &TypeInfo) -> Admin
         scripts: ["heartbeat", "wp-edit-post", "media-editor", "media-audiovideo", "mce-view", "image-edit", "imgareaselect", "quicktags", "wplink", "jquery-ui-autocomplete", "thickbox", "media-upload", "wp-block-styles", "wp-block-directory", "wp-format-library"].iter().map(|s| (*s).to_owned()).collect(),
         editor_modules: true,
         no_emoji: true,
-        styles: ["media-views", "editor-buttons", "wp-edit-post", "wp-block-directory", "wp-format-library", "wp-edit-blocks", "wp-commands"].iter().map(|s| (*s).to_owned()).collect(),
+        styles: ["media-views", "imgareaselect", "editor-buttons", "wp-edit-post", "wp-block-directory", "wp-format-library", "wp-edit-blocks", "wp-commands"].iter().map(|s| (*s).to_owned()).collect(),
         head_early: "\t<script>\n\t\tif ( typeof performance !== 'undefined' && performance.navigation && performance.navigation.type === 2 ) {\n\t\t\tdocument.location.reload( true );\n\t\t}\n\t</script>\n\t".into(),
         ..Default::default()
     };

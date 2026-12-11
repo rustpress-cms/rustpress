@@ -417,7 +417,7 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
     {
         for (message, error) in messages {
             h.push_str(
-                super::notices::notice(
+                super::notices::get_notice(
                     &message,
                     "",
                     true,

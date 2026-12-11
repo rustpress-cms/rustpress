@@ -14,8 +14,14 @@ const ROW: &str = include_str!("../data/privacy_row.tpl");
 
 /// A notice of `settings_errors()`.
 fn settings_error(code: &str, message: &str, kind: &str) -> String {
-    format!(
-        "<div id='setting-error-{code}' class='notice notice-{kind} settings-error is-dismissible'> \n<p><strong>{message}</strong></p></div> \n"
+    super::notices::render_settings_errors(
+        &[super::notices::SettingsError {
+            setting: String::new(),
+            code: code.to_owned(),
+            message: message.to_owned(),
+            kind: kind.to_owned(),
+        }],
+        false,
     )
 }
 

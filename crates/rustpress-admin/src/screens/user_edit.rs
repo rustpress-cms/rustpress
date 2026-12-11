@@ -24,7 +24,7 @@ const SCHEMES: [(&str, &str, [&str; 3], &[&str]); 9] = [
     (
         "fresh",
         "Fresh",
-        ["#a7aaad", "#72aee6", "#fff"],
+        ["#c3c4c7", "#72aee6", "#fff"],
         &["#1d2327", "#2c3338", "#2271b1", "#72aee6"],
     ),
     (
@@ -130,7 +130,7 @@ fn color_picker(ctx: &Ctx<'_>, current: &str) -> String {
         );
         let is_current = slug == current;
         out.push_str(&format!(
-            "\t\t\t<div class=\"color-option{}\">\n\t\t\t\t<input name=\"admin_color\" id=\"admin_color_{slug}\" type=\"radio\" value=\"{slug}\" {} />\n\t\t\t\t<input type=\"hidden\" class=\"css_url\" value=\"{css}\" />\n\t\t\t\t<input type=\"hidden\" class=\"icon_colors\" value=\"{}\" />\n\t\t\t\t<label for=\"admin_color_{slug}\">{}</label>\n\t\t\t\t<div class=\"color-palette\">\n",
+            "\t\t\t<div class=\"color-option{}\">\n\t\t\t\t<input name=\"admin_color\" id=\"admin_color_{slug}\" type=\"radio\" value=\"{slug}\" {} />\n\t\t\t\t<input type=\"hidden\" class=\"css_url\" value=\"{css}\" />\n\t\t\t\t<input type=\"hidden\" class=\"icon_colors\" value=\"{}\" />\n\t\t\t\t<input type=\"hidden\" class=\"menu_icon_styles\" value=\"\" />\n\t\t\t\t<label for=\"admin_color_{slug}\">{}</label>\n\t\t\t\t<div class=\"color-palette\">\n",
             if is_current { " selected" } else { " " },
             checked(is_current),
             esc_attr(&icon_json),
@@ -349,18 +349,6 @@ async fn form_on(
     };
     let mut h = String::from("\t\t");
     let updated = request.get("updated").is_some();
-    if updated
-        && own
-        && let Some((_, new_email)) = pending_email(ctx, ctx.user.id).await
-    {
-        let message = sprintf(
-            &tr(
-                "Your email address has not been updated yet. Please check your inbox at %s for a confirmation email.",
-            ),
-            &[&format!("<code>{}</code>", esc_html(&new_email))],
-        );
-        h.push_str(&notice(&message, "info", false, "", &[], true));
-    }
     if updated {
         let mut message = format!(
             "<p><strong>{}</strong></p>",
@@ -407,8 +395,24 @@ async fn form_on(
     }
     h.push_str("\n\t\t<div class=\"wrap\" id=\"profile-page\">\n");
     h.push_str(&format!(
-        "\t\t\t<h1 class=\"wp-heading-inline\">\n\t\t\t\t\t{heading}\t\t\t</h1>\n\n\t\t\t"
+        "\t\t\t<h1 class=\"wp-heading-inline\">\n\t\t\t\t{heading}\t\t\t</h1>\n\n\t\t\t"
     ));
+    // 7.2: `new_user_email_admin_notice()` on the own profile, under the heading.
+    if own && let Some((_, new_email)) = pending_email(ctx, ctx.user.id).await {
+        let message = format!(
+            "{} <a href=\"{}\">{}</a>",
+            sprintf(
+                &tr(
+                    "Your email address has not been updated yet. Please check your inbox at %s for a confirmation email.",
+                ),
+                &[&format!("<code>{}</code>", esc_html(&new_email))],
+            ),
+            dismiss_new_email_url(ctx),
+            ctx.site().trx("Cancel request", "user email change")
+        );
+        h.push_str(&notice(&message, "info", false, "", &[], true));
+    }
+    h.push_str("\n\t\t\t");
     // `if ( ! IS_PROFILE_PAGE )`: the indentation of the template's PHP lines stays.
     if !own {
         h.push_str("\t\t\t\t");
@@ -511,7 +515,7 @@ async fn form_on(
         tr("Name")
     ));
     h.push_str(&format!(
-        "\t\t\t\t\t<tr class=\"user-user-login-wrap\">\n\t\t\t\t\t\t<th><label for=\"user_login\">{}</label></th>\n\t\t\t\t\t\t<td><input type=\"text\" name=\"user_login\" id=\"user_login\" value=\"{}\" readonly=\"readonly\" class=\"regular-text ltr\" /> <span class=\"description\">{}</span></td>\n\t\t\t\t\t</tr>\n\n",
+        "\t\t\t\t\t<tr class=\"user-user-login-wrap\">\n\t\t\t\t\t\t<th><label for=\"user_login\">{}</label></th>\n\t\t\t\t\t\t<td><input type=\"text\" name=\"user_login\" id=\"user_login\" aria-describedby=\"user-login-description\" value=\"{}\" readonly=\"readonly\" class=\"regular-text ltr\" /> <span class=\"description\" id=\"user-login-description\">{}</span></td>\n\t\t\t\t\t</tr>\n\n",
         tr("Username"),
         esc_attr(&user.user_login),
         tr("Usernames cannot be changed.")
@@ -606,20 +610,17 @@ async fn form_on(
     // `_new_email`: a change of the own address that waits for its link.
     let pending = match pending_email(ctx, ctx.user.id).await {
         Some((_, new_email)) if own && new_email != ctx.user.email => {
-            let cancel = ctx.admin_url(&format!(
-                "profile.php?dismiss={}_new_email&amp;_wpnonce={}",
-                ctx.user.id,
-                ctx.create_nonce(&format!("dismiss-{}_new_email", ctx.user.id))
-            ));
-            format!(
-                "<div class=\"notice updated inline\"><p>{} <a href=\"{}\">{}</a></p></div>",
+            let message = format!(
+                "{} <a href=\"{}\">{}</a>",
                 sprintf(
                     &tr("There is a pending change of your email to %s."),
                     &[&format!("<code>{}</code>", esc_html(&new_email))]
                 ),
-                cancel,
-                tr("Cancel")
-            )
+                dismiss_new_email_url(ctx),
+                ctx.site().trx("Cancel request", "user email change")
+            );
+            let html = notice(&message, "info", false, "", &["inline"], true);
+            html.trim_end_matches('\n').to_owned()
         }
         _ => String::new(),
     };
@@ -647,7 +648,7 @@ async fn form_on(
         }
     ));
     h.push_str(&format!(
-        "\t\t\t\t\t<tr class=\"user-description-wrap\">\n\t\t\t\t\t\t<th><label for=\"description\">{}</label></th>\n\t\t\t\t\t\t<td><textarea name=\"description\" id=\"description\" rows=\"5\" cols=\"30\">{}</textarea>\n\t\t\t\t\t\t<p class=\"description\">{}</p></td>\n\t\t\t\t\t</tr>\n\n",
+        "\t\t\t\t\t<tr class=\"user-description-wrap\">\n\t\t\t\t\t\t<th><label for=\"description\">{}</label></th>\n\t\t\t\t\t\t<td><textarea name=\"description\" id=\"description\" rows=\"5\" cols=\"30\" aria-describedby=\"description-description\">{}</textarea>\n\t\t\t\t\t\t<p class=\"description\" id=\"description-description\">{}</p></td>\n\t\t\t\t\t</tr>\n\n",
         tr("Biographical Info"),
         esc_textarea(&description),
         tr("Share a little biographical information to fill out your profile. This may be shown publicly.")
@@ -682,7 +683,7 @@ async fn form_on(
     // The link to reset the password, for somebody else (`wp_is_password_reset_allowed_for_user()`).
     if !own && ctx.can("edit_users") {
         h.push_str(&format!(
-            "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t<tr class=\"user-generate-reset-link-wrap hide-if-no-js\">\n\t\t\t\t\t\t\t\t\t<th>{}</th>\n\t\t\t\t\t\t\t\t\t<td>\n\t\t\t\t\t\t\t\t\t\t<div class=\"generate-reset-link\">\n\t\t\t\t\t\t\t\t\t\t\t<button type=\"button\" class=\"button button-secondary\" id=\"generate-reset-link\">\n\t\t\t\t\t\t\t\t\t\t\t\t{}\t\t\t\t\t\t\t\t\t\t\t</button>\n\t\t\t\t\t\t\t\t\t\t</div>\n\t\t\t\t\t\t\t\t\t\t<p class=\"description\">\n\t\t\t\t\t\t\t\t\t\t\t{}\t\t\t\t\t\t\t\t\t\t</p>\n\t\t\t\t\t\t\t\t\t</td>\n\t\t\t\t\t\t\t\t</tr>\n\t\t\t\t\t\t\t\n",
+            "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t<tr class=\"user-generate-reset-link-wrap hide-if-no-js\">\n\t\t\t\t\t\t\t\t\t<th>{}</th>\n\t\t\t\t\t\t\t\t\t<td>\n\t\t\t\t\t\t\t\t\t\t<div class=\"generate-reset-link\">\n\t\t\t\t\t\t\t\t\t\t\t<button type=\"button\" class=\"button button-secondary\" id=\"generate-reset-link\" aria-describedby=\"generate-reset-link-description\">\n\t\t\t\t\t\t\t\t\t\t\t\t{}\t\t\t\t\t\t\t\t\t\t\t</button>\n\t\t\t\t\t\t\t\t\t\t</div>\n\t\t\t\t\t\t\t\t\t\t<p class=\"description\" id=\"generate-reset-link-description\">\n\t\t\t\t\t\t\t\t\t\t\t{}\t\t\t\t\t\t\t\t\t\t</p>\n\t\t\t\t\t\t\t\t\t</td>\n\t\t\t\t\t\t\t\t</tr>\n\t\t\t\t\t\t\t\n",
             tr("Password Reset"),
             tr("Send Reset Link"),
             sprintf(&tr("Send %s a link to reset their password. This will not change their password, nor will it force a change."), &[&user.display_name])
@@ -695,21 +696,21 @@ async fn form_on(
     let sessions = session_count(ctx, id).await;
     if own && sessions == 1 {
         h.push_str(&format!(
-            "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t<tr class=\"user-sessions-wrap hide-if-no-js\">\n\t\t\t\t\t\t\t\t\t<th>{}</th>\n\t\t\t\t\t\t\t\t\t<td aria-live=\"assertive\">\n\t\t\t\t\t\t\t\t\t\t<div class=\"destroy-sessions\"><button type=\"button\" disabled class=\"button\">{}</button></div>\n\t\t\t\t\t\t\t\t\t\t<p class=\"description\">\n\t\t\t\t\t\t\t\t\t\t\t{}\t\t\t\t\t\t\t\t\t\t</p>\n\t\t\t\t\t\t\t\t\t</td>\n\t\t\t\t\t\t\t\t</tr>\n",
+            "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t<tr class=\"user-sessions-wrap hide-if-no-js\">\n\t\t\t\t\t\t\t\t\t<th>{}</th>\n\t\t\t\t\t\t\t\t\t<td aria-live=\"assertive\">\n\t\t\t\t\t\t\t\t\t\t<div class=\"destroy-sessions\"><button type=\"button\" disabled class=\"button\" aria-describedby=\"sessions-description\">{}</button></div>\n\t\t\t\t\t\t\t\t\t\t<p class=\"description\" id=\"sessions-description\">\n\t\t\t\t\t\t\t\t\t\t\t{}\t\t\t\t\t\t\t\t\t\t</p>\n\t\t\t\t\t\t\t\t\t</td>\n\t\t\t\t\t\t\t\t</tr>\n",
             tr("Sessions"),
             tr("Log Out Everywhere Else"),
             tr("You are only logged in at this location.")
         ));
     } else if own && sessions > 1 {
         h.push_str(&format!(
-            "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t<tr class=\"user-sessions-wrap hide-if-no-js\">\n\t\t\t\t\t\t\t\t\t<th>{}</th>\n\t\t\t\t\t\t\t\t\t<td aria-live=\"assertive\">\n\t\t\t\t\t\t\t\t\t\t<div class=\"destroy-sessions\"><button type=\"button\" class=\"button\" id=\"destroy-sessions\">{}</button></div>\n\t\t\t\t\t\t\t\t\t\t<p class=\"description\">\n\t\t\t\t\t\t\t\t\t\t\t{}\t\t\t\t\t\t\t\t\t\t</p>\n\t\t\t\t\t\t\t\t\t</td>\n\t\t\t\t\t\t\t\t</tr>\n",
+            "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t<tr class=\"user-sessions-wrap hide-if-no-js\">\n\t\t\t\t\t\t\t\t\t<th>{}</th>\n\t\t\t\t\t\t\t\t\t<td aria-live=\"assertive\">\n\t\t\t\t\t\t\t\t\t\t<div class=\"destroy-sessions\"><button type=\"button\" class=\"button\" id=\"destroy-sessions\" aria-describedby=\"sessions-description\">{}</button></div>\n\t\t\t\t\t\t\t\t\t\t<p class=\"description\" id=\"sessions-description\">\n\t\t\t\t\t\t\t\t\t\t\t{}\t\t\t\t\t\t\t\t\t\t</p>\n\t\t\t\t\t\t\t\t\t</td>\n\t\t\t\t\t\t\t\t</tr>\n",
             tr("Sessions"),
             tr("Log Out Everywhere Else"),
             tr("Did you lose your phone or leave your account logged in at a public computer? You can log out everywhere else, and stay logged in here.")
         ));
     } else if !own && sessions > 0 {
         h.push_str(&format!(
-            "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t<tr class=\"user-sessions-wrap hide-if-no-js\">\n\t\t\t\t\t\t\t\t\t<th>{}</th>\n\t\t\t\t\t\t\t\t\t<td>\n\t\t\t\t\t\t\t\t\t\t<p><button type=\"button\" class=\"button\" id=\"destroy-sessions\">{}</button></p>\n\t\t\t\t\t\t\t\t\t\t<p class=\"description\">\n\t\t\t\t\t\t\t\t\t\t\t{}\t\t\t\t\t\t\t\t\t\t</p>\n\t\t\t\t\t\t\t\t\t</td>\n\t\t\t\t\t\t\t\t</tr>\n",
+            "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t<tr class=\"user-sessions-wrap hide-if-no-js\">\n\t\t\t\t\t\t\t\t\t<th>{}</th>\n\t\t\t\t\t\t\t\t\t<td>\n\t\t\t\t\t\t\t\t\t\t<p><button type=\"button\" class=\"button\" id=\"destroy-sessions\" aria-describedby=\"sessions-description\">{}</button></p>\n\t\t\t\t\t\t\t\t\t\t<p class=\"description\" id=\"sessions-description\">\n\t\t\t\t\t\t\t\t\t\t\t{}\t\t\t\t\t\t\t\t\t\t</p>\n\t\t\t\t\t\t\t\t\t</td>\n\t\t\t\t\t\t\t\t</tr>\n",
             tr("Sessions"),
             tr("Log Out Everywhere"),
             sprintf(&tr("Log %s out of all locations."), &[&esc_html(&user.display_name)])
@@ -731,7 +732,7 @@ async fn form_on(
             tr("Application Passwords"),
             tr("Application passwords allow authentication via non-interactive systems, such as XML-RPC or the REST API, without providing your actual password. Application passwords can be easily revoked. They cannot be used for traditional logins to your website."),
             tr("The application password feature requires HTTPS, which is not enabled on this site."),
-            rustpress_core::i18n::sprintf(&tr("If this is a development website, you can <a href=\"%s\">set the environment type accordingly</a> to enable application passwords."), &["https://developer.wordpress.org/apis/wp-config-php/#wp-environment-type"])
+            rustpress_core::i18n::sprintf(&tr("If this is a local website, you can <a href=\"%1$s\">set the environment type</a> as %2$s to enable application passwords."), &[&tr("https://developer.wordpress.org/apis/wp-config-php/#wp-environment-type"), "<code>local</code>"])
         ));
     }
     // `show_user_profile`/`edit_user_profile` after the application passwords.
@@ -1113,6 +1114,15 @@ async fn session_count(ctx: &Ctx<'_>, user_id: u64) -> usize {
 }
 
 /// The pending change of the e-mail address: `_new_email` holds the hash and the address.
+/// The link of `new_user_email_admin_notice()` that dismisses `_new_email`.
+fn dismiss_new_email_url(ctx: &Ctx<'_>) -> String {
+    esc_url(&ctx.admin_url(&format!(
+        "profile.php?dismiss={}_new_email&_wpnonce={}",
+        ctx.user.id,
+        ctx.create_nonce(&format!("dismiss-{}_new_email", ctx.user.id))
+    )))
+}
+
 async fn pending_email(ctx: &Ctx<'_>, user_id: u64) -> Option<(String, String)> {
     let raw = ctx
         .env

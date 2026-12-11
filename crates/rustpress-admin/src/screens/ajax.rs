@@ -70,63 +70,6 @@ pub fn text(status: u16, body: &str) -> AdminResponse {
     }
 }
 
-/// What `wp_ajax_wp_compression_test()` echoes for `test=1`.
-const COMPRESSION_TEST: &str = r#""wpCompressionTest Lorem ipsum dolor sit amet consectetuer mollis sapien urna ut a. Eu nonummy condimentum fringilla tempor pretium platea vel nibh netus Maecenas. Hac molestie amet justo quis pellentesque est ultrices interdum nibh Morbi. Cras mattis pretium Phasellus ante ipsum ipsum ut sociis Suspendisse Lorem. Ante et non molestie. Porta urna Vestibulum egestas id congue nibh eu risus gravida sit. Ac augue auctor Ut et non a elit massa id sodales. Elit eu Nulla at nibh adipiscing mattis lacus mauris at tempus. Netus nibh quis suscipit nec feugiat eget sed lorem et urna. Pellentesque lacus at ut massa consectetuer ligula ut auctor semper Pellentesque. Ut metus massa nibh quam Curabitur molestie nec mauris congue. Volutpat molestie elit justo facilisis neque ac risus Ut nascetur tristique. Vitae sit lorem tellus et quis Phasellus lacus tincidunt nunc Fusce. Pharetra wisi Suspendisse mus sagittis libero lacinia Integer consequat ac Phasellus. Et urna ac cursus tortor aliquam Aliquam amet tellus volutpat Vestibulum. Justo interdum condimentum In augue congue tellus sollicitudin Quisque quis nibh.""#;
-
-/// `wp_ajax_wp_compression_test()`: the script loader asks whether compressed scripts arrive. `test=2` (the same text
-/// deflated) answers `-1` like a WordPress whose PHP cannot compress, since RustPress never concatenates scripts.
-async fn compression_test(
-    env: &AdminEnv<'_>,
-    request: &AdminRequest,
-    user: &CurrentUser,
-    token: &str,
-) -> AdminResponse {
-    if !user.can("manage_options") {
-        return text(200, "-1");
-    }
-    match request.get("test") {
-        Some("1") => AdminResponse {
-            status: 200,
-            headers: headers("application/javascript; charset=UTF-8"),
-            cookies: Vec::new(),
-            body: COMPRESSION_TEST.to_owned(),
-            bytes: Vec::new(),
-        },
-        Some("2") => text(200, "-1"),
-        Some(answer @ ("no" | "yes")) => {
-            // `check_ajax_referer( 'update_can_compress_scripts' )`.
-            let nonce = request
-                .request("_ajax_nonce")
-                .or(request.request("_wpnonce"))
-                .unwrap_or_default();
-            if env
-                .auth
-                .verify_nonce(
-                    nonce,
-                    "update_can_compress_scripts",
-                    user.id,
-                    token,
-                    env.now,
-                )
-                .is_none()
-            {
-                return text(403, "-1");
-            }
-            if let Some(writer) = env.writer {
-                writer
-                    .update_option(
-                        "can_compress_scripts",
-                        if answer == "yes" { "1" } else { "0" },
-                    )
-                    .await
-                    .or_log();
-            }
-            text(200, "0")
-        }
-        _ => text(200, "0"),
-    }
-}
-
 /// The `data[...]` fields of a heartbeat request, as a tree.
 fn heartbeat_data(request: &AdminRequest) -> Map<String, Json> {
     let mut root = Map::new();
@@ -300,6 +243,7 @@ fn registered(request: &AdminRequest, action: &str) -> bool {
         "add-user",
         "closed-postboxes",
         "hidden-columns",
+        "meta-box-reordering",
         "update-welcome-panel",
         "menu-get-metabox",
         "wp-link-ajax",
@@ -868,6 +812,22 @@ pub async fn handle(env: &AdminEnv<'_>, request: &AdminRequest) -> AdminResponse
             .await;
             text(200, "1")
         }
+        // `wp_ajax_meta_box_reordering()` (7.2): `update_user_option()`, so with the table prefix.
+        "meta-box-reordering" => {
+            if !nonce_ok(
+                request.request("screenoptionnonce").unwrap_or_default(),
+                "screen-options-nonce",
+            ) {
+                return text(403, "-1");
+            }
+            let enabled = request.request("enabled") == Some("1");
+            write_meta(
+                format!("{}meta_box_reordering", env.db.table_prefix()),
+                if enabled { "enabled" } else { "disabled" }.to_owned(),
+            )
+            .await;
+            text(200, "1")
+        }
         "add-tag" | "inline-save-tax" | "delete-tag" => {
             super::ajax_terms::handle(env, request, &user, &session.token, &action).await
         }
@@ -936,7 +896,7 @@ pub async fn handle(env: &AdminEnv<'_>, request: &AdminRequest) -> AdminResponse
             text(200, &env.site.date(&format, env.now))
         }
         "logged-in" => text(200, "1"),
-        "wp-compression-test" => compression_test(env, request, &user, &session.token).await,
+        // WordPress 7.2 removed the compression test (`wp-compression-test` answers like an unknown action).
         _ => text(400, "0"),
     }
 }

@@ -1177,7 +1177,7 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
             ""
         },
         tr("Pings"),
-        tr("Filter")
+        ctx.site().trx("Filter", "verb")
     );
     let type_select = format!(
         "<div class=\"alignleft actions\">{}{empty_button}</div>",
@@ -1420,7 +1420,7 @@ pub async fn page(ctx: &Ctx<'_>) -> AdminResponse {
         )],
     );
     // `WP_List_Table::_js_vars()` on `admin_footer`.
-    let pre_footer = "<script>list_args = {\"class\":\"WP_Comments_List_Table\",\"screen\":{\"id\":\"edit-comments\",\"base\":\"edit-comments\"}};</script>\n".to_owned();
+    let pre_footer = "<script>\nvar list_args = {\"class\":\"WP_Comments_List_Table\",\"screen\":{\"id\":\"edit-comments\",\"base\":\"edit-comments\"}};\n</script>\n".to_owned();
     render(
         ctx,
         &screen,
