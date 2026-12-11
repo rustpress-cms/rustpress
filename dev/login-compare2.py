@@ -8,6 +8,7 @@ Scenarios that change data (keys of password reset, the option users_can_registe
 import base64
 import difflib
 import hashlib
+import os
 import http.cookiejar
 import re
 import subprocess
@@ -37,7 +38,11 @@ def sql(statement):
     # The call through PowerShell and WSL now and then never returns: give it a limit and try again.
     for _ in range(3):
         try:
-            out = subprocess.run(['powershell', '-File', f'{HERE}/sql.ps1', 'wordpress', statement], capture_output=True, text=True, encoding='utf-8', timeout=60)
+            if os.name != 'nt':
+                b64 = base64.b64encode(statement.encode()).decode()
+                out = subprocess.run([f'{HERE}/sql.sh', 'wordpress', b64], capture_output=True, text=True, encoding='utf-8', timeout=60)
+            else:
+                out = subprocess.run(['powershell', '-File', f'{HERE}/sql.ps1', 'wordpress', statement], capture_output=True, text=True, encoding='utf-8', timeout=60)
             return out.stdout.strip()
         except subprocess.TimeoutExpired:
             continue
