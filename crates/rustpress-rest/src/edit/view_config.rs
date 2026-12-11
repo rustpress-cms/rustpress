@@ -158,7 +158,7 @@ impl Rest<'_> {
     }
 
     /// `GET wp/v2/view-config?kind=…&name=…`.
-    pub(super) async fn view_config(&self, args: &Args) -> Result<Outcome> {
+    pub(crate) async fn view_config(&self, args: &Args) -> Result<Outcome> {
         let (Some(kind), Some(name)) = (args.str("kind"), args.str("name")) else {
             let missing: Vec<&str> = ["kind", "name"]
                 .into_iter()

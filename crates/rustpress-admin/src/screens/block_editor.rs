@@ -111,22 +111,17 @@ pub async fn uses_block_editor(ctx: &Ctx<'_>, post: &Post) -> bool {
         })
 }
 
-/// The answer of one REST request, in the shape of the preloading middleware.
-async fn preload_one(ctx: &Ctx<'_>, method: &str, path: &str, earlier: &[String]) -> Option<Value> {
+/// The signed-in user of the page as the REST API sees them.
+fn rest_access<'a>(ctx: &Ctx<'a>) -> Option<Access<'a>> {
     let env = ctx.env;
     let writer = env.writer?;
-    let (route, query) = path.split_once('?').map_or((path, ""), |(r, q)| (r, q));
-    let rest = rustpress_rest::Rest::new(ctx.site(), env.theme, env.registry)
-        .with_host(ctx.request.host.as_deref().unwrap_or_default())
-        .in_admin()
-        .after_routes(earlier.to_vec());
     let (auth, user_id, token, now) = (env.auth.clone(), ctx.user.id, ctx.token.clone(), env.now);
     let nonce: std::sync::Arc<dyn Fn(&str) -> String + Send + Sync> =
         std::sync::Arc::new(move |action: &str| {
             auth.create_nonce(action, user_id, &token, now)
                 .unwrap_or_default()
         });
-    let access = Access {
+    Some(Access {
         user: ctx.user.clone(),
         app_password: None,
         writer: Some(writer),
@@ -136,21 +131,106 @@ async fn preload_one(ctx: &Ctx<'_>, method: &str, path: &str, earlier: &[String]
         roles: Some(env.roles),
         salts: Some(env.auth.salts()),
         comment_notify: None,
+    })
+}
+
+/// An internal REST request of the page.
+fn rest_request(ctx: &Ctx<'_>, method: &str) -> Request {
+    Request {
+        method: method.to_owned(),
+        body: Body::None,
+        basic: None,
+        remote_addr: ctx.request.remote_addr.clone(),
+        user_agent: ctx.request.user_agent.clone(),
+        content_type: None,
+        referer: None,
+    }
+}
+
+/// `_wp_add_entity_action_modules_to_editor_script()` and `_wp_add_entity_field_modules_to_editor_script()`: the
+/// script modules of the entity actions and fields, which the editor imports dynamically.
+pub(super) async fn entity_modules(ctx: &Ctx<'_>) -> Vec<String> {
+    let Some(access) = rest_access(ctx) else {
+        return Vec::new();
     };
+    let env = ctx.env;
+    let rest = rustpress_rest::Rest::new(ctx.site(), env.theme, env.registry)
+        .with_host(ctx.request.host.as_deref().unwrap_or_default())
+        .in_admin();
+    match rest
+        .entity_script_modules(access, rest_request(ctx, "GET"))
+        .await
+    {
+        Ok((actions, fields)) => {
+            let mut all = actions;
+            for module in fields {
+                if !all.contains(&module) {
+                    all.push(module);
+                }
+            }
+            all
+        }
+        Err(e) => {
+            eprintln!("entity script modules: {e}");
+            Vec::new()
+        }
+    }
+}
+
+/// `_wp_preload_entity_actions()` and `_wp_preload_entity_fields()`: the actions, then the fields, of the post types
+/// of the editor.
+pub(super) fn entity_preload_paths(ctx: &Ctx<'_>, post_types: &[&str]) -> Vec<(String, String)> {
+    let mut unique: Vec<&str> = Vec::new();
+    for post_type in post_types {
+        let exists = matches!(
+            *post_type,
+            "post"
+                | "page"
+                | "attachment"
+                | "revision"
+                | "nav_menu_item"
+                | "custom_css"
+                | "customize_changeset"
+                | "oembed_cache"
+                | "user_request"
+                | "wp_block"
+                | "wp_template"
+                | "wp_template_part"
+                | "wp_global_styles"
+                | "wp_navigation"
+                | "wp_font_family"
+                | "wp_font_face"
+        ) || ctx.site().types.post_type(post_type).is_some();
+        if exists && !unique.contains(post_type) {
+            unique.push(post_type);
+        }
+    }
+    let mut paths = Vec::new();
+    for route in ["entity-actions", "entity-fields"] {
+        for post_type in &unique {
+            paths.push((
+                "GET".to_owned(),
+                format!("/wp/v2/{route}?kind=postType&name={post_type}"),
+            ));
+        }
+    }
+    paths
+}
+
+/// The answer of one REST request, in the shape of the preloading middleware.
+async fn preload_one(ctx: &Ctx<'_>, method: &str, path: &str, earlier: &[String]) -> Option<Value> {
+    let env = ctx.env;
+    let (route, query) = path.split_once('?').map_or((path, ""), |(r, q)| (r, q));
+    let rest = rustpress_rest::Rest::new(ctx.site(), env.theme, env.registry)
+        .with_host(ctx.request.host.as_deref().unwrap_or_default())
+        .in_admin()
+        .after_routes(earlier.to_vec());
     let reply = rest
         .handle_as(
             route,
             query,
-            Some(access),
-            Request {
-                method: method.to_owned(),
-                body: Body::None,
-                basic: None,
-                remote_addr: ctx.request.remote_addr.clone(),
-                user_agent: ctx.request.user_agent.clone(),
-                content_type: None,
-                referer: None,
-            },
+            Some(rest_access(ctx)?),
+            rest_request(ctx, method),
         )
         .await
         .ok()?;
@@ -291,6 +371,7 @@ async fn preload(
             ),
         ));
     }
+    paths.extend(entity_preload_paths(ctx, &[post.post_type.as_str()]));
     preload_paths(ctx, paths).await
 }
 
@@ -1405,6 +1486,7 @@ pub async fn render_editor(ctx: &Ctx<'_>, post: &Post, info: &TypeInfo) -> Admin
     let mut assets = Assets {
         scripts: ["heartbeat", "wp-edit-post", "media-editor", "media-audiovideo", "mce-view", "image-edit", "imgareaselect", "quicktags", "wplink", "jquery-ui-autocomplete", "thickbox", "media-upload", "wp-block-styles", "wp-block-directory", "wp-format-library"].iter().map(|s| (*s).to_owned()).collect(),
         editor_modules: true,
+        entity_modules: entity_modules(ctx).await,
         no_emoji: true,
         styles: ["media-views", "editor-buttons", "wp-edit-post", "wp-block-directory", "wp-format-library", "wp-edit-blocks", "wp-commands"].iter().map(|s| (*s).to_owned()).collect(),
         head_early: "\t<script>\n\t\tif ( typeof performance !== 'undefined' && performance.navigation && performance.navigation.type === 2 ) {\n\t\t\tdocument.location.reload( true );\n\t\t}\n\t</script>\n\t".into(),

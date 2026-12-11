@@ -160,6 +160,13 @@ const ROUTES: &[&str] = &[
     "/wp/v2/categories?orderby=name&order=desc",
     "/wp/v2/tags?orderby=count&order=desc",
     "/wp/v2/users?orderby=id&order=desc",
+    // WordPress 7.2: entity fields and actions, abilities (visitors get errors)
+    "/wp/v2/entity-fields",
+    "/wp/v2/entity-fields?kind=postType&name=post",
+    "/wp/v2/entity-actions?kind=postType&name=page",
+    "/wp/v2/view-config?kind=postType&name=post",
+    "/wp-abilities/v1/abilities?has_required_capabilities=true",
+    "/wp-abilities/v1/abilities/core/content-query/run?input[where][type]=post",
 ];
 
 struct Reply {

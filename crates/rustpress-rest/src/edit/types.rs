@@ -9,7 +9,7 @@ use crate::util::Links;
 use crate::{Outcome, Resp, Rest};
 
 /// The labels, capabilities, supports and visibility of the internal types (`wp_template`, `wp_block`, ...).
-fn core_types() -> &'static Value {
+pub(super) fn core_types() -> &'static Value {
     static DATA: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     DATA.get_or_init(|| {
         serde_json::from_str(include_str!("../data/core_types.json")).unwrap_or(Value::Null)
@@ -170,7 +170,7 @@ impl Rest<'_> {
     }
 
     /// The `supports` object of a type.
-    fn type_supports(&self, name: &str) -> Value {
+    pub(super) fn type_supports(&self, name: &str) -> Value {
         let features: &[&str] = match name {
             "post" => &[
                 "title",
@@ -528,20 +528,7 @@ impl Rest<'_> {
     }
 
     fn prepare_taxonomy_edit(&self, entry: &TaxonomyEntry) -> Value {
-        let caps = match entry.name.as_str() {
-            "category" => {
-                json!({"manage_terms": "manage_categories", "edit_terms": "edit_categories", "delete_terms": "delete_categories", "assign_terms": "assign_categories"})
-            }
-            "post_tag" => {
-                json!({"manage_terms": "manage_post_tags", "edit_terms": "edit_post_tags", "delete_terms": "delete_post_tags", "assign_terms": "assign_post_tags"})
-            }
-            "nav_menu" => {
-                json!({"manage_terms": "edit_theme_options", "edit_terms": "edit_theme_options", "delete_terms": "edit_theme_options", "assign_terms": "edit_theme_options"})
-            }
-            _ => {
-                json!({"manage_terms": "manage_categories", "edit_terms": "manage_categories", "delete_terms": "manage_categories", "assign_terms": "edit_posts"})
-            }
-        };
+        let caps = taxonomy_caps(&entry.name);
         let custom_tax = self.site.types.taxonomy(&entry.name);
         let mut data = Map::new();
         data.insert("name".into(), s(&entry.label));
@@ -637,5 +624,23 @@ impl Rest<'_> {
             return Ok(Resp::item(self.prepare_taxonomy_edit(&entry)));
         }
         Ok(Resp::item(self.prepare_taxonomy(&entry, &context)))
+    }
+}
+
+/// The `cap` of a taxonomy (`manage_terms`, ...): what its registration sets.
+pub(super) fn taxonomy_caps(name: &str) -> Value {
+    match name {
+        "category" => {
+            json!({"manage_terms": "manage_categories", "edit_terms": "edit_categories", "delete_terms": "delete_categories", "assign_terms": "assign_categories"})
+        }
+        "post_tag" => {
+            json!({"manage_terms": "manage_post_tags", "edit_terms": "edit_post_tags", "delete_terms": "delete_post_tags", "assign_terms": "assign_post_tags"})
+        }
+        "nav_menu" => {
+            json!({"manage_terms": "edit_theme_options", "edit_terms": "edit_theme_options", "delete_terms": "edit_theme_options", "assign_terms": "edit_theme_options"})
+        }
+        _ => {
+            json!({"manage_terms": "manage_categories", "edit_terms": "manage_categories", "delete_terms": "manage_categories", "assign_terms": "edit_posts"})
+        }
     }
 }

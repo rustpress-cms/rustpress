@@ -31,6 +31,12 @@ const SETTINGS: &[(&str, &str, Kind)] = &[
     ("show_on_front", "show_on_front", Kind::Text),
     ("page_on_front", "page_on_front", Kind::Int),
     ("page_for_posts", "page_for_posts", Kind::Int),
+    // WordPress 7.2.
+    (
+        "page_for_privacy_policy",
+        "wp_page_for_privacy_policy",
+        Kind::Int,
+    ),
     ("default_ping_status", "default_ping_status", Kind::Text),
     (
         "default_comment_status",
@@ -41,7 +47,69 @@ const SETTINGS: &[(&str, &str, Kind)] = &[
     ("site_icon", "site_icon", Kind::Int),
 ];
 
+/// The settings group of each setting `register_initial_settings()` exposes to abilities (`show_in_abilities`).
+const ABILITY_GROUPS: &[(&str, &str)] = &[
+    ("title", "general"),
+    ("description", "general"),
+    ("url", "general"),
+    ("email", "general"),
+    ("timezone", "general"),
+    ("date_format", "general"),
+    ("time_format", "general"),
+    ("start_of_week", "general"),
+    ("language", "general"),
+    ("use_smilies", "writing"),
+    ("default_category", "writing"),
+    ("default_post_format", "writing"),
+    ("posts_per_page", "reading"),
+    ("show_on_front", "reading"),
+    ("page_on_front", "reading"),
+    ("page_for_posts", "reading"),
+    ("page_for_privacy_policy", "reading"),
+    ("default_ping_status", "discussion"),
+    ("default_comment_status", "discussion"),
+];
+
 impl Rest<'_> {
+    /// `WP_Abilities_Settings::execute_settings_get()` (`core/settings-get`, WordPress 7.2): the exposed settings of
+    /// a group and/or with the names asked for; a value its schema rejects is left out.
+    pub(crate) fn settings_get(&self, input: &Map<String, Value>) -> Value {
+        let group = input.get("group").and_then(Value::as_str).unwrap_or("");
+        let fields: Vec<String> = input
+            .get("fields")
+            .map(crate::schema::rest_sanitize_array)
+            .unwrap_or_default()
+            .iter()
+            .map(crate::schema::php_string)
+            .collect();
+        let body = self.settings_body();
+        let mut out = Map::new();
+        for (name, setting_group) in ABILITY_GROUPS {
+            if !group.is_empty() && *setting_group != group {
+                continue;
+            }
+            if !fields.is_empty() && !fields.iter().any(|f| f == name) {
+                continue;
+            }
+            let Some(value) = body.get(*name) else {
+                continue;
+            };
+            let valid = match *name {
+                "email" => {
+                    rustpress_content::sanitize::is_email(value.as_str().unwrap_or_default())
+                }
+                "default_ping_status" | "default_comment_status" => {
+                    matches!(value.as_str(), Some("open" | "closed"))
+                }
+                _ => true,
+            };
+            if valid {
+                out.insert((*name).to_owned(), value.clone());
+            }
+        }
+        Value::Object(out)
+    }
+
     fn settings_value(&self, option: &str, kind: Kind) -> Value {
         let raw = self.site.options.string(option, "");
         match kind {
