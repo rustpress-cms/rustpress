@@ -684,6 +684,16 @@ impl<'a> Rest<'a> {
                 self.abilities_route(&segments, "GET", &edit::Args::default(), params)
                     .await
             }
+            // Closed to visitors: the permission checks answer.
+            ["wp", "v2", "entity-fields"] => {
+                self.entity_route(true, &edit::Args::from_query(params))
+                    .await
+            }
+            ["wp", "v2", "entity-actions"] => {
+                self.entity_route(false, &edit::Args::from_query(params))
+                    .await
+            }
+            ["wp", "v2", "view-config"] => self.view_config(&edit::Args::from_query(params)).await,
             ["wp-block-editor", "v1", "url-details"] if params.get("url").is_none() => {
                 Ok(Err(RestError::missing_params(&["url"])))
             }
