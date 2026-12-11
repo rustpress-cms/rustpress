@@ -61,6 +61,8 @@ const PUBLIC_QUERY_VARS: &[&str] = &[
     "cpage",
     "post_type",
     "embed",
+    // 7.2.
+    "random",
     "tag_id",
     "post_format",
     "rest_route",

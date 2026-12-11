@@ -43,6 +43,9 @@ async fn generated_rules_equal_the_stored_ones() {
         types = Types::infer(&base, &post_types, &taxonomies, &relations, &with_parents);
         old_front = std::env::var("RUSTPRESS_OLD_FRONT").unwrap_or_default();
     }
+    let random = rustpress_core::rewrite_gen::random_base(&site, &structure)
+        .await
+        .unwrap();
     let home = site.settings.home.trim_end_matches('/');
     let input = RewriteInput {
         permalink_structure: &structure,
@@ -55,6 +58,8 @@ async fn generated_rules_equal_the_stored_ones() {
             .is_none_or(|(_, rest)| !rest.contains('/')),
         blog_public: site.options.string("blog_public", "1") != "0",
         types: &types,
+        random_base: &random.0,
+        random_base_taken: random.1,
     };
     let generated = rewrite_rules(&input);
     let expected = rustpress_phpser::unserialize(stored.as_bytes())

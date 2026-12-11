@@ -7,7 +7,9 @@
 use rustpress_core::OrLog;
 use rustpress_core::formatting::{esc_attr, esc_html, esc_url};
 use rustpress_core::i18n::sprintf;
-use rustpress_core::rewrite_gen::{RewriteInput, rewrite_rules, serialize_rules, taxonomy_base};
+use rustpress_core::rewrite_gen::{
+    RewriteInput, random_base, rewrite_rules, serialize_rules, taxonomy_base,
+};
 use rustpress_phpser::{Key, Value};
 
 use super::{AdminResponse, Ctx, die, redirect, render};
@@ -115,6 +117,10 @@ async fn save(ctx: &Ctx<'_>) -> Option<AdminResponse> {
         };
     }
 
+    let random = random_base(site, &structure).await.unwrap_or_else(|e| {
+        tracing::warn!("random base: {e}");
+        ("random".to_owned(), false)
+    });
     let home = site.settings.home.trim_end_matches('/');
     let input = RewriteInput {
         permalink_structure: &structure,
@@ -127,6 +133,8 @@ async fn save(ctx: &Ctx<'_>) -> Option<AdminResponse> {
             .is_none_or(|(_, rest)| !rest.contains('/')),
         blog_public: site.options.string("blog_public", "1") != "0",
         types: &site.types,
+        random_base: &random.0,
+        random_base_taken: random.1,
     };
     let rules = rewrite_rules(&input);
     let serialized = if rules.is_empty() {

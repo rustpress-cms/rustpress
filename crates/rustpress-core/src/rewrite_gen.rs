@@ -36,6 +36,11 @@ pub struct RewriteInput<'a> {
     /// Search engines are welcome: the sitemaps exist.
     pub blog_public: bool,
     pub types: &'a Types,
+    /// `WP_Rewrite::get_random_base()` (7.2): the base of the random content rules; see [`random_base`].
+    pub random_base: &'a str,
+    /// A published page (or post, see `post_permalinks_share_random_base()`) lives at the random base: the rule for
+    /// `random/` is left out.
+    pub random_base_taken: bool,
 }
 
 /// An ordered `array( regex => query )` with the semantics of `array_merge()`: a key keeps its first position.
@@ -509,11 +514,41 @@ fn rewrite_rules_from(
     ));
     g.tags.add("%post_format%", "([^/]+)", "post_format=");
     extra.push(g.permastruct("post_format", "type", true, EP_NONE, true));
+    // The taxonomies and post types `random_rewrite_rules()` makes rules for: the built-in taxonomies, which belong
+    // to posts, then the custom ones.
+    let mut random_taxonomies: Vec<(String, String)> = vec![
+        (
+            if category_base.is_empty() {
+                "category".to_owned()
+            } else {
+                category_base.clone()
+            },
+            "category".to_owned(),
+        ),
+        (
+            if tag_base.is_empty() {
+                "tag".to_owned()
+            } else {
+                tag_base.clone()
+            },
+            "post_tag".to_owned(),
+        ),
+        ("type".to_owned(), "post_format".to_owned()),
+    ];
+    let mut random_post_types: Vec<(String, String)> = Vec::new();
+    let all_types = input.types.rewrite_types();
+    let mut randomable: Vec<&str> = vec!["post"];
+    randomable.extend(
+        all_types
+            .iter()
+            .filter(|t| !t.taxonomy && t.randomable)
+            .map(|t| t.name.as_str()),
+    );
 
     // The custom post types and taxonomies in the order they were registered: `WP_Post_Type::add_rewrite_rules()` and
     // `WP_Taxonomy::add_rewrite_rules()`. The archives of types registered before the REST API come before its rules.
     let mut early_top = Rules::default();
-    for rtype in input.types.rewrite_types() {
+    for rtype in all_types.iter() {
         let (slug, with_front) = match rtype.with_front {
             Some(with_front) => (rtype.slug.clone(), with_front),
             None => {
@@ -521,6 +556,27 @@ fn rewrite_rules_from(
                 (slug.trim_matches('/').to_owned(), with_front)
             }
         };
+        if rtype.taxonomy {
+            if rtype.queryable
+                && !slug.is_empty()
+                && rtype
+                    .object_types
+                    .iter()
+                    .any(|t| randomable.contains(&t.as_str()))
+            {
+                random_taxonomies.push((slug.clone(), rtype.name.clone()));
+            }
+        } else if rtype.randomable {
+            // `has_archive` if it is a string, otherwise the rewrite slug.
+            let random_slug = match (&rtype.archive, rtype.with_front) {
+                (Some(archive), Some(_)) => archive.clone(),
+                (Some(archive), None) => {
+                    g.without_old_front(archive).0.trim_matches('/').to_owned()
+                }
+                (None, _) => slug.clone(),
+            };
+            random_post_types.push((random_slug, rtype.name.clone()));
+        }
         let regex = if rtype.hierarchical {
             "(.+?)"
         } else {
@@ -585,6 +641,7 @@ fn rewrite_rules_from(
     if let Some(persisted) = persisted {
         top = persisted;
     }
+    let random_tags = random_taxonomies;
 
     let (robots, favicon, sitemap) = if input.home_at_root {
         (
@@ -661,6 +718,36 @@ fn rewrite_rules_from(
     }
     let extra_rules_top = top.clone();
 
+    // `random_rewrite_rules()` (7.2), without the regexes the rules added to the top already have.
+    let mut random = Rules::default();
+    if !input.random_base.is_empty() {
+        let base = format!("{}{}", g.root, input.random_base);
+        if !input.random_base_taken {
+            random.set(format!("{base}/?$"), format!("{INDEX}?random=1"));
+        }
+        let mut structures = vec![format!("{base}/author/%author%")];
+        for (slug, name) in &random_tags {
+            structures.push(format!("{base}/{slug}/%{name}%"));
+        }
+        for structure in structures {
+            for (regex, query) in g
+                .generate(&structure, EP_NONE, false, false, false, false)
+                .0
+            {
+                random.set(regex, format!("{query}&random=1"));
+            }
+        }
+        for (slug, name) in &random_post_types {
+            random.set(
+                format!("{base}/{slug}/?$"),
+                format!("{INDEX}?post_type={name}&random=1"),
+            );
+        }
+        random
+            .0
+            .retain(|(regex, _)| !top.0.iter().any(|(r, _)| r == regex));
+    }
+
     // `^[^%]*%(?:postname|category|tag|author)%`
     let verbose_page_rules = {
         let before = structure.find('%').unwrap_or(structure.len());
@@ -675,6 +762,7 @@ fn rewrite_rules_from(
         .merge(sitemap)
         .merge(deprecated)
         .merge(registration)
+        .merge(random)
         .merge(root_rewrite)
         .merge(comments_rewrite)
         .merge(search_rewrite)
@@ -746,6 +834,7 @@ pub async fn flush_rewrite_rules_after(
     changes: &[Reregistered<'_>],
 ) -> crate::Result<()> {
     let mut fresh = crate::Site::load_at(site.db.clone(), wp_root).await?;
+    let random = random_base(site, &site.options.string("permalink_structure", "")).await?;
     let registered = fresh.types.rewrite_types();
     fresh.types = site.types.clone();
     let mut persisted: Option<Rules> = None;
@@ -769,7 +858,8 @@ pub async fn flush_rewrite_rules_after(
             // `WP_Post_Type::remove_rewrite_rules()`, then `add_rewrite_rules()` of the new registration.
             top.0.retain(|(_, query)| !query.contains(&archive));
             if again.as_ref().is_some_and(|t| t.archive.is_some()) {
-                let (_, fresh_top) = with_input(&fresh, |input| rewrite_rules_from(input, None));
+                let (_, fresh_top) =
+                    with_input(&fresh, &random, |input| rewrite_rules_from(input, None));
                 for (regex, query) in fresh_top.0 {
                     if query == archive || query.starts_with(&format!("{archive}&")) {
                         top.set(regex, query);
@@ -777,8 +867,9 @@ pub async fn flush_rewrite_rules_after(
                 }
             }
         }
-        let (flushed, top) =
-            with_input(&fresh, |input| rewrite_rules_from(input, persisted.take()));
+        let (flushed, top) = with_input(&fresh, &random, |input| {
+            rewrite_rules_from(input, persisted.take())
+        });
         rules = flushed;
         persisted = Some(top);
     }
@@ -791,8 +882,47 @@ pub async fn flush_rewrite_rules_after(
     Ok(())
 }
 
+/// `WP_Rewrite::get_random_base()` and `random_rewrite_rules()`'s check for a published page (or, with
+/// `post_permalinks_share_random_base()`, post) at the base: `(base, taken)`. The default base is translated into
+/// the site language.
+pub async fn random_base(
+    site: &crate::Site,
+    permalink_structure: &str,
+) -> crate::Result<(String, bool)> {
+    // `get_option( 'wp_random_base' )` with the filter `_wp_filter_taxonomy_base()`.
+    let custom = taxonomy_base(&site.options.string("wp_random_base", ""));
+    let base = if custom.is_empty() {
+        let translated = site.trx("random", "random content permalink base");
+        if translated.is_empty() {
+            "random".to_owned()
+        } else {
+            translated
+        }
+    } else {
+        custom
+    };
+    let mut taken = site.page_by_path(&base).await?.is_some();
+    if !taken && post_permalinks_share_random_base(permalink_structure) {
+        taken = site.post_by_path(&base, "post").await?.is_some();
+    }
+    Ok((base, taken))
+}
+
+/// `WP_Rewrite::post_permalinks_share_random_base()`: the structure is only the post name at the root.
+fn post_permalinks_share_random_base(structure: &str) -> bool {
+    let rest = structure
+        .strip_prefix("/index.php/")
+        .or_else(|| structure.strip_prefix('/'));
+    // `$this->root` is `index.php/` only for structures that start with it.
+    matches!(rest, Some("%postname%" | "%postname%/"))
+}
+
 /// The [`RewriteInput`] of a site's options and types.
-fn with_input<T>(site: &crate::Site, f: impl FnOnce(&RewriteInput<'_>) -> T) -> T {
+fn with_input<T>(
+    site: &crate::Site,
+    random: &(String, bool),
+    f: impl FnOnce(&RewriteInput<'_>) -> T,
+) -> T {
     let structure = site.options.string("permalink_structure", "");
     let front = structure
         .find('%')
@@ -812,6 +942,8 @@ fn with_input<T>(site: &crate::Site, f: impl FnOnce(&RewriteInput<'_>) -> T) -> 
             .is_none_or(|(_, rest)| !rest.contains('/')),
         blog_public: site.options.string("blog_public", "1") != "0",
         types: &site.types,
+        random_base: &random.0,
+        random_base_taken: random.1,
     };
     f(&input)
 }
