@@ -9,7 +9,7 @@
  },
  {
   "in": "a < b and c > d",
-  "out": "a <b> d"
+  "out": "a &lt; b and c &gt; d"
  },
  {
   "in": "<b>bold</b> <i>italic</i> <strong>x</strong> <em>y</em> <u>underline</u>",
@@ -25,7 +25,7 @@
  },
  {
   "in": "<a href=http://example.com/>unquoted</a>",
-  "out": "<a href=\"http://example.com/\" / rel=\"nofollow ugc\">unquoted</a>"
+  "out": "<a href=\"http://example.com/\" rel=\"nofollow ugc\">unquoted</a>"
  },
  {
   "in": "<a href=\"javascript:alert(1)\">js</a>",
@@ -105,7 +105,7 @@
  },
  {
   "in": "<A href=\"http://example.com/\">Upper tag</A>",
-  "out": "<a href=\"http://example.com/\" rel=\"nofollow ugc\">Upper tag</A>"
+  "out": "<a href=\"http://example.com/\" rel=\"nofollow ugc\">Upper tag</a>"
  },
  {
   "in": "<a href=\"http://example.com/\" href=\"http://evil.example/\">duplicate</a>",
@@ -137,7 +137,7 @@
  },
  {
   "in": "<script>alert(1)</script>",
-  "out": "alert(1)"
+  "out": ""
  },
  {
   "in": "<script src=\"http://evil.example/x.js\"></script>",
@@ -145,7 +145,7 @@
  },
  {
   "in": "<style>body{display:none}</style>",
-  "out": "body{display:none}"
+  "out": ""
  },
  {
   "in": "<iframe src=\"http://example.com/\"></iframe>",
@@ -165,11 +165,11 @@
  },
  {
   "in": "<!-- <script>x</script> -->",
-  "out": "&lt;!-- x --&gt;"
+  "out": "<!-- &lt;script>x&lt;/script> -->"
  },
  {
   "in": "<!--a--b-->",
-  "out": "<!--a-b-->"
+  "out": "<!--a--b-->"
  },
  {
   "in": "</b>stray close",
@@ -197,11 +197,11 @@
  },
  {
   "in": "<a href=\"http://example.com/'>quote</a>",
-  "out": "<a>quote</a>"
+  "out": ""
  },
  {
   "in": "<a href=\"foo>bar\">gt in value</a>",
-  "out": "<a>bar\"&gt;gt in value</a>"
+  "out": "<a href=\"foo&gt;bar\" rel=\"nofollow ugc\">gt in value</a>"
  },
  {
   "in": "<a href='foo'>sq</a>",
@@ -209,7 +209,7 @@
  },
  {
   "in": "< b>space</b>",
-  "out": "<b>space</b>"
+  "out": "&lt; b&gt;space</b>"
  },
  {
   "in": "<b >trailing space</b >",
@@ -221,19 +221,19 @@
  },
  {
   "in": "&nbsp;&copy;&amp;&lt;&gt;&quot;&apos;&hellip;&notanentity;&#65;&#x41;&#0;&#xD800;&#128;",
-  "out": "&nbsp;&copy;&amp;&lt;&gt;&quot;&apos;&hellip;&amp;notanentity;&#065;&#x41;&amp;#0;&amp;#xD800;&#8364;"
+  "out": "&nbsp;&copy;&amp;&lt;&gt;&quot;&apos;&hellip;&not;anentity;&#65;&#x41;��&#8364;"
  },
  {
   "in": "&#38; &#x26; &#060; &#x3c;",
-  "out": "&#038; &#x26; &#060; &#x3c;"
+  "out": "&#38; &#x26; &#60; &#x3C;"
  },
  {
   "in": "&amp;amp; &amp",
-  "out": "&amp;amp; &amp;amp"
+  "out": "&amp;amp; &amp;"
  },
  {
   "in": "line1\nline2\r\nline3",
-  "out": "line1\nline2\r\nline3"
+  "out": "line1\nline2\nline3"
  },
  {
   "in": "null\u0000byte and \u0001 control",
@@ -241,7 +241,7 @@
  },
  {
   "in": "\\\"escaped quotes\\\" <a href=\\\"http://example.com/\\\">x</a>",
-  "out": "\\\"escaped quotes\\\" <a href=\"http://example.com/\" rel=\"nofollow ugc\">x</a>"
+  "out": "\\\"escaped quotes\\\" <a href=\"//example.com/\\&quot;\" rel=\"nofollow ugc\">x</a>"
  },
  {
   "in": "ünïcödé <b>bold</b> 日本語 😀",
@@ -253,7 +253,7 @@
  },
  {
   "in": "<a href=\"http://example.com/\" title=\"é &eacute; &#233;\">ent</a>",
-  "out": "<a href=\"http://example.com/\" title=\"é é é\" rel=\"nofollow ugc\">ent</a>"
+  "out": "<a href=\"http://example.com/\" title=\"é &eacute; &#233;\" rel=\"nofollow ugc\">ent</a>"
  },
  {
   "in": "<q cite=\"javascript:x\">q</q>",
@@ -289,7 +289,7 @@
  },
  {
   "in": "<a href=\"http://example.com/&#x3a;\">colon</a>",
-  "out": "<a href=\"http://example.com/:\" rel=\"nofollow ugc\">colon</a>"
+  "out": "<a href=\"http://example.com/&#x3A;\" rel=\"nofollow ugc\">colon</a>"
  },
  {
   "in": "<a href=\"&colon;javascript\">colon name</a>",
@@ -373,10 +373,362 @@
  },
  {
   "in": "<a href=\"http://example.com/?x=<script>\">lt in value</a>",
-  "out": "&lt;a href=&quot;http://example.com/?x=\"&gt;lt in value</a>"
+  "out": "<a href=\"http://example.com/?x=&lt;script&gt;\" rel=\"nofollow ugc\">lt in value</a>"
  },
  {
   "in": "<a href=\"http://example.com/\" title=\"<b>x</b>\">tags in title</a>",
-  "out": "&lt;a href=&quot;http://example.com/&quot; title=&quot;<b>x</b>\"&gt;tags in title</a>"
+  "out": "<a href=\"http://example.com/\" title=\"&lt;b&gt;x&lt;/b&gt;\" rel=\"nofollow ugc\">tags in title</a>"
+ },
+ {
+  "in": "<pre>\nfoo</pre>",
+  "out": "foo"
+ },
+ {
+  "in": "<pre>\n\nfoo</pre>",
+  "out": "\nfoo"
+ },
+ {
+  "in": "<pre>&#10;foo</pre>",
+  "out": "foo"
+ },
+ {
+  "in": "<pre><b>x</b>\nfoo</pre>",
+  "out": "<b>x</b>\nfoo"
+ },
+ {
+  "in": "<listing>\n\nx</listing>",
+  "out": "\nx"
+ },
+ {
+  "in": "<textarea>\nfoo &amp; <b> bar\r\n</textarea>",
+  "out": ""
+ },
+ {
+  "in": "<title>a &amp b</title>",
+  "out": ""
+ },
+ {
+  "in": "<xmp><b>hi</b></xmp>",
+  "out": ""
+ },
+ {
+  "in": "<iframe src=\"http://x/\">in</iframe>",
+  "out": ""
+ },
+ {
+  "in": "<style>a</style><script>if (a<b) x()</script>",
+  "out": ""
+ },
+ {
+  "in": "<svg><circle r=\"1\"/></svg>",
+  "out": ""
+ },
+ {
+  "in": "<svg><circle r=\"1\"/><p>x</svg>after",
+  "out": ""
+ },
+ {
+  "in": "<math><mi>x</mi></math>",
+  "out": ""
+ },
+ {
+  "in": "<svg><![CDATA[a<b]]></svg>",
+  "out": ""
+ },
+ {
+  "in": "<![CDATA[x]]>",
+  "out": ""
+ },
+ {
+  "in": "<?php echo 1; ?>",
+  "out": ""
+ },
+ {
+  "in": "<!DOCTYPE html>x",
+  "out": "x"
+ },
+ {
+  "in": "</ x>",
+  "out": "</ x>"
+ },
+ {
+  "in": "</#x>",
+  "out": "</#x>"
+ },
+ {
+  "in": "<a title=\"a &amp b &ampx &lt; &#65; &#x41; &#X41; &#x0041; &#0065 &#xffff; &#xd800; &#0; &#;\">x</a>",
+  "out": "<a title=\"a &amp; b &amp;ampx &lt; &#65; &#x41; &#x41; &#x41; &#65; &#xFFFF; � � &amp;#;\" rel=\"nofollow ugc\">x</a>"
+ },
+ {
+  "in": "text &amp &ampx &notin &notit; &#128; &#x80; &#xFFFD; &#65533; &#99999999; &#x110000;",
+  "out": "text &amp; &amp;x &not;in &not;it; &#8364; &#x80; &#xFFFD; &#65533; � �"
+ },
+ {
+  "in": "<a href=\"x\" title='a\"b'>q</a>",
+  "out": "<a href=\"x\" title=\"a&quot;b\" rel=\"nofollow ugc\">q</a>"
+ },
+ {
+  "in": "<a href=javascript:x title=a&amp;b>q</a>",
+  "out": "<a href=\"x\" title=\"a&amp;b\" rel=\"nofollow ugc\">q</a>"
+ },
+ {
+  "in": "<img src=\"a.png\" alt=\"\" class=\"x\" id=\"y\" data-foo=\"1\" style=\"color:red;behavior:x\">",
+  "out": ""
+ },
+ {
+  "in": "<p style=\"\">x</p>",
+  "out": "x"
+ },
+ {
+  "in": "<p style>x</p>",
+  "out": "x"
+ },
+ {
+  "in": "<a download>x</a>",
+  "out": "<a>x</a>"
+ },
+ {
+  "in": "<a download=\"f.pdf\">x</a>",
+  "out": "<a>x</a>"
+ },
+ {
+  "in": "<object data=\"x.pdf\" type=\"application/pdf\"></object>",
+  "out": ""
+ },
+ {
+  "in": "<object type=\"application/pdf\"><param name=\"x\"></object>",
+  "out": ""
+ },
+ {
+  "in": "<div data-wp-bind--hidden=\"x\" data-wp-context='{\"a\":1}'>x</div>",
+  "out": "x"
+ },
+ {
+  "in": "<!-- wp:paragraph --><p>x</p><!-- /wp:paragraph -->",
+  "out": "<!-- wp:paragraph -->x<!-- /wp:paragraph -->"
+ },
+ {
+  "in": "<!-- wp:core/group {\"tagName\":\"main\",\"a\":\"<b>x</b><script>y</script>\"} --><div>x</div><!-- /wp:core/group -->",
+  "out": "<!-- wp:group {\"tagName\":\"main\",\"a\":\"\\u003cb\\u003ex\\u003c/b\\u003e\"} -->x<!-- /wp:group -->"
+ },
+ {
+  "in": "<!-- wp:template-part {\"slug\":\"header\",\"tagName\":\"script\"} /-->",
+  "out": "<!-- wp:template-part {\"slug\":\"header\",\"tagName\":\"\"} /-->"
+ },
+ {
+  "in": "<!-- wp:template-part {\"slug\":\"header\",\"tagName\":\"header\"} /-->",
+  "out": "<!-- wp:template-part {\"slug\":\"header\",\"tagName\":\"\"} /-->"
+ },
+ {
+  "in": "<!-- wp:image {\"id\":5,\"style\":{},\"x\":{\"0\":\"a\"},\"y\":[1,2.5,1e30,-0]} /-->",
+  "out": "<!-- wp:image {\"id\":5,\"style\":[],\"x\":[\"a\"],\"y\":[1,2.5,1.0e+30,0]} /-->"
+ },
+ {
+  "in": "<!-- wp:foo {\"a\":\"--><script>\"} /-->",
+  "out": "<!-- wp:foo {\"a\":\"-->"
+ },
+ {
+  "in": "<!--wp:foo-->",
+  "out": "<!--wp:foo-->"
+ },
+ {
+  "in": "<!-- wp:foo-->",
+  "out": "<!-- wp:foo-->"
+ },
+ {
+  "in": "<!-- /wp:foo -->x",
+  "out": "x"
+ },
+ {
+  "in": "<!-- wp:a --><!-- wp:b -->x",
+  "out": "<!-- wp:a --><!-- wp:b -->x<!-- /wp:b --><!-- /wp:a -->"
+ },
+ {
+  "in": "<!-- x --!> y",
+  "out": " y"
+ },
+ {
+  "in": "<!-- a --- b -->",
+  "out": "<!-- a --- b -->"
+ },
+ {
+  "in": "<!---->",
+  "out": "<!---->"
+ },
+ {
+  "in": "<!-->",
+  "out": ""
+ },
+ {
+  "in": "<!--->",
+  "out": ""
+ },
+ {
+  "in": "<!-- <b> -->",
+  "out": "<!-- &lt;b> -->"
+ },
+ {
+  "in": "<template><p>x</p></template>",
+  "out": ""
+ },
+ {
+  "in": "<table><template><col><script>x</script></template></table>",
+  "out": ""
+ },
+ {
+  "in": "<noscript><b>x</b></noscript>",
+  "out": ""
+ },
+ {
+  "in": "<plaintext><b>x</b>",
+  "out": "&lt;b&gt;x&lt;/b&gt;"
+ },
+ {
+  "in": "<frameset>x",
+  "out": "x"
+ },
+ {
+  "in": "<br/>x</br><p/>",
+  "out": "x"
+ },
+ {
+  "in": "<hr noshade>",
+  "out": ""
+ },
+ {
+  "in": "<input type=text>",
+  "out": ""
+ },
+ {
+  "in": "<b>unclosed",
+  "out": "<b>unclosed"
+ },
+ {
+  "in": "a < b",
+  "out": "a &lt; b"
+ },
+ {
+  "in": "a <b",
+  "out": "a "
+ },
+ {
+  "in": "<a href=\"x",
+  "out": ""
+ },
+ {
+  "in": "<span class=\"wp-note-mention user-5 other\">m</span>",
+  "out": "<span class=\"wp-note-mention user-5\">m</span>"
+ },
+ {
+  "in": "<a href=\"http://localhost:8080/p\" rel=\"nofollow\">x</a>",
+  "out": "<a href=\"http://localhost:8080/p\" rel=\"ugc\">x</a>"
+ },
+ {
+  "in": "null\u0000byte\u0001 \u000b\f\u001f",
+  "out": "nullbyte "
+ },
+ {
+  "in": "<p onclick=\"x\" ONCLICK=y Title=\"T\" title=\"dup\">x</p>",
+  "out": "x"
+ },
+ {
+  "in": "<p =foo>x</p>",
+  "out": "x"
+ },
+ {
+  "in": "<p a\"b=\"c\">x</p>",
+  "out": "x"
+ },
+ {
+  "in": "<p title=\"\r\nx\ry\">x</p>",
+  "out": "x"
+ },
+ {
+  "in": "<p title='[x]'>q</p>",
+  "out": "q"
+ },
+ {
+  "in": "<a href=\"http://x/?a=1&b=2&amp;c\">q</a>",
+  "out": "<a href=\"http://x/?a=1&amp;b=2&amp;c\" rel=\"nofollow ugc\">q</a>"
+ },
+ {
+  "in": "<a href=\"java&#x09;script:x\">j</a>",
+  "out": "<a href=\"x\" rel=\"nofollow ugc\">j</a>"
+ },
+ {
+  "in": "<A HREF=\"http://x/\">u</A>",
+  "out": "<a href=\"http://x/\" rel=\"nofollow ugc\">u</a>"
+ },
+ {
+  "in": "<math><annotation-xml encoding=\"text/html\"><p>x</p></annotation-xml></math>",
+  "out": ""
+ },
+ {
+  "in": "<svg><foreignObject><p>x</p></foreignObject></svg>",
+  "out": ""
+ },
+ {
+  "in": "<svg><desc>t</desc></svg>",
+  "out": ""
+ },
+ {
+  "in": "<math><mi><mglyph/></mi></math>",
+  "out": ""
+ },
+ {
+  "in": "<svg><font color=\"red\">x</font></svg>",
+  "out": ""
+ },
+ {
+  "in": "<ul><li>a<li>b</ul>",
+  "out": "ab"
+ },
+ {
+  "in": "<!-- wp:list --><ul><li>a</li></ul><!-- /wp:list -->",
+  "out": "<!-- wp:list -->a<!-- /wp:list -->"
+ },
+ {
+  "in": "<script type=\"text/template\"><b>x</b></script>",
+  "out": ""
+ },
+ {
+  "in": "<script type=\"text/javascript\">a=\"</scripx\"</script>",
+  "out": ""
+ },
+ {
+  "in": "<p>a</p>\r\n<p>b</p>\r",
+  "out": "a\nb\n"
+ },
+ {
+  "in": "<img src=x onerror=alert(1)//>",
+  "out": ""
+ },
+ {
+  "in": "<p title=\"&middot=x\">q</p>",
+  "out": "q"
+ },
+ {
+  "in": "<p title=\"&middot\">q</p>",
+  "out": "q"
+ },
+ {
+  "in": "<p title=\"x &middot\">q</p>",
+  "out": "q"
+ },
+ {
+  "in": "<p title=\"&amp;amp; &AMP &LT\">q</p>",
+  "out": "q"
+ },
+ {
+  "in": "&lt;b&gt; &#60;",
+  "out": "&lt;b&gt; &#60;"
+ },
+ {
+  "in": "<details open><summary>s</summary>x</details>",
+  "out": "sx"
+ },
+ {
+  "in": "<video controls src=\"v.mp4\"></video>",
+  "out": ""
  }
 ]

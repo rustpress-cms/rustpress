@@ -10,7 +10,12 @@ use std::sync::OnceLock;
 use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 
-use crate::html_entities::{ALLOWED, NAMED};
+use crate::html_api::{
+    AttrValue, CommentType, Context, DelimiterType, Namespace, TagProcessor, TokenType,
+    bytes_to_string, normalize_newlines, read_character_reference,
+};
+use crate::html_entities::ALLOWED;
+use crate::kses_json::{Key, Php};
 
 /// `wp_allowed_protocols()`.
 pub const PROTOCOLS: [&str; 22] = [
@@ -303,112 +308,13 @@ pub fn bad_protocol(content: &str, allowed: &[&str]) -> String {
 
 // ---------------------------------------------------------------------------------------------- attributes
 
-/// The text of a numeric character reference of an attribute value (HTML 5: the replacement table of the C1 controls).
-fn numeric_reference(code: u32) -> char {
-    const C1: [u32; 32] = [
-        0x20ac, 0x81, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039,
-        0x152, 0x8d, 0x17d, 0x8f, 0x90, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
-        0x2dc, 0x2122, 0x161, 0x203a, 0x153, 0x9d, 0x17e, 0x178,
-    ];
-    let code = match code {
-        0 => 0xfffd,
-        0x80..=0x9f => C1[(code - 0x80) as usize],
-        c if c > 0x10ffff || (0xd800..=0xdfff).contains(&c) => 0xfffd,
-        c => c,
-    };
-    char::from_u32(code).unwrap_or('\u{fffd}')
-}
-
-fn named_references() -> &'static HashMap<&'static str, &'static str> {
-    static MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
-    MAP.get_or_init(|| NAMED.iter().copied().collect())
-}
-
-/// `WP_HTML_Decoder::decode_attribute()`: the character references of an attribute value.
-pub fn decode_attribute(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    let bytes = value.as_bytes();
-    let mut i = 0;
-    while i < value.len() {
-        let rest = &value[i..];
-        if !rest.starts_with('&') {
-            let c = rest.chars().next().unwrap_or(' ');
-            out.push(c);
-            i += c.len_utf8();
-            continue;
-        }
-        // Numeric.
-        if let Some(number) = rest.strip_prefix("&#") {
-            let hex = number.starts_with(['x', 'X']);
-            let digits_at = if hex { 3 } else { 2 };
-            let digits: String = rest[digits_at..]
-                .chars()
-                .take_while(|c| {
-                    if hex {
-                        c.is_ascii_hexdigit()
-                    } else {
-                        c.is_ascii_digit()
-                    }
-                })
-                .collect();
-            if !digits.is_empty() {
-                let code =
-                    u32::from_str_radix(&digits, if hex { 16 } else { 10 }).unwrap_or(0x110000);
-                out.push(numeric_reference(code));
-                i += digits_at + digits.len();
-                if value[i..].starts_with(';') {
-                    i += 1;
-                }
-                continue;
-            }
-            out.push('&');
-            i += 1;
-            continue;
-        }
-        // Named: the longest name that is in the table, with its semicolon or, for the old names, without.
-        let names = named_references();
-        let mut matched: Option<(usize, &str)> = None;
-        let max = rest.len().min(33);
-        for len in (2..=max).rev() {
-            if !rest.is_char_boundary(len) {
-                continue;
-            }
-            if let Some(text) = names.get(&rest[1..len]) {
-                matched = Some((len, text));
-                break;
-            }
-        }
-        match matched {
-            Some((len, text)) => {
-                let ends_with_semicolon = rest[..len].ends_with(';');
-                let next = bytes.get(i + len).copied();
-                if !ends_with_semicolon
-                    && next.is_some_and(|b| b == b'=' || b.is_ascii_alphanumeric())
-                {
-                    out.push('&');
-                    i += 1;
-                } else {
-                    out.push_str(text);
-                    i += len;
-                }
-            }
-            None => {
-                out.push('&');
-                i += 1;
-            }
-        }
-    }
-    out
-}
+pub use crate::html_api::decode_attribute;
 
 /// One attribute as `wp_kses_hair()` returns it: the lower-case name, the value (already encoded for output) and whether it has none.
 struct Attribute {
     name: String,
     value: String,
-    whole: String,
     valueless: bool,
-    /// The value as written, before the syntax characters were encoded.
-    decoded: String,
 }
 
 /// The attributes of the tag `<wp {attr}>` as a tokenizer reads them; `None` when the tag does not end.
@@ -498,11 +404,9 @@ fn hair(attr: &str, allowed_protocols: &[&str]) -> Vec<Attribute> {
     read.into_iter()
         .map(|(name, value)| match value {
             None => Attribute {
-                whole: name.clone(),
                 name,
                 value: String::new(),
                 valueless: true,
-                decoded: String::new(),
             },
             Some(mut value) => {
                 if URI_ATTRIBUTES.contains(&name.as_str()) {
@@ -515,11 +419,9 @@ fn hair(attr: &str, allowed_protocols: &[&str]) -> Vec<Attribute> {
                     .replace('\'', "&apos;")
                     .replace('"', "&quot;");
                 Attribute {
-                    whole: format!("{name}=\"{recoded}\""),
                     name,
                     value: recoded,
                     valueless: false,
-                    decoded: value,
                 }
             }
         })
@@ -542,142 +444,6 @@ fn binds_restricted_object_attribute(allowed: &Allowed, name_low: &str) -> bool 
         .any(|name| matches!(*name, "data" | "type") || !allowed.permits("object", name))
 }
 
-/// `wp_kses_attr()`: the start tag with the attributes that are allowed.
-fn attr_tag(element: &str, attr: &str, allowed: &Allowed) -> String {
-    static SLASH: OnceLock<Regex> = OnceLock::new();
-    let xhtml_slash = if re(&SLASH, r"\s*/\s*$").is_match(attr) {
-        " /"
-    } else {
-        ""
-    };
-    if allowed.attributes(element).is_none_or(|a| a.is_empty()) {
-        return format!("<{element}{xhtml_slash}>");
-    }
-    let element_low = element.to_lowercase();
-    // `wp_kses_attr()`: an `object` of post content needs both of its attributes, each with an allowed value.
-    let mut required: Vec<&str> = if allowed.post && element_low == "object" {
-        vec!["data", "type"]
-    } else {
-        Vec::new()
-    };
-    let mut kept = String::new();
-    for mut attribute in hair(attr, &PROTOCOLS) {
-        // Attribute names are kept as read; the rules apply to the lower case.
-        let name_low = attribute.name.to_lowercase();
-        if !allowed.permits(element, &name_low) {
-            continue;
-        }
-        if allowed.post {
-            if element_low == "object" && binds_restricted_object_attribute(allowed, &name_low) {
-                continue;
-            }
-            if name_low == "style" {
-                let cleaned = crate::safe_css::safecss_filter_attr(&attribute.decoded);
-                if cleaned.is_empty() {
-                    continue;
-                }
-                if cleaned != attribute.decoded {
-                    let encoded = crate::formatting::esc_attr(&cleaned);
-                    attribute.whole = attribute.whole.replace(&attribute.value, &encoded);
-                    attribute.value = encoded;
-                }
-            }
-            // `wp_kses_check_attr_val()`: `download` is valueless; `object` takes PDF files of the site only, and
-            // without the site in reach none is allowed (`_wp_kses_allow_pdf_objects`).
-            if element_low == "a" && name_low == "download" && !attribute.valueless {
-                continue;
-            }
-            if element_low == "object" {
-                let ok = match name_low.as_str() {
-                    "type" => attribute.decoded == "application/pdf",
-                    "data" => false,
-                    _ => true,
-                };
-                if !ok {
-                    // A failed required attribute: nothing for a self-closing tag, the bare tag otherwise (its closing tag stays).
-                    return if xhtml_slash.is_empty() {
-                        format!("<{element}>")
-                    } else {
-                        String::new()
-                    };
-                }
-                required.retain(|r| *r != name_low);
-            }
-        }
-        kept.push(' ');
-        kept.push_str(&attribute.whole);
-    }
-    if !required.is_empty() {
-        return if xhtml_slash.is_empty() {
-            format!("<{element}>")
-        } else {
-            String::new()
-        };
-    }
-    let kept: String = kept.chars().filter(|c| *c != '<' && *c != '>').collect();
-    format!("<{element}{kept}{xhtml_slash}>")
-}
-
-/// `wp_kses_split2()`: one token of the content.
-fn split2(token: &str, allowed: &Allowed) -> String {
-    static BOGUS: OnceLock<Regex> = OnceLock::new();
-    static TAG: OnceLock<Regex> = OnceLock::new();
-    // `wp_kses_stripslashes()`: the markup was slashed, `\"` is `"`.
-    let token = token.replace("\\\"", "\"");
-    if !token.starts_with('<') {
-        return "&gt;".to_owned();
-    }
-    if re(&BOGUS, r"^(?:</[^a-zA-Z][^>]*>|<![a-z][^>]*>)$").is_match(&token) {
-        let opener = token.chars().nth(1).unwrap_or('!');
-        let mut content = token[2..token.len() - 1].to_owned();
-        loop {
-            let previous = content.clone();
-            content = kses_inner(&content, allowed);
-            if previous == content {
-                break;
-            }
-        }
-        return format!("<{opener}{content}>");
-    }
-    if token.starts_with("<!--") {
-        let mut content = token.replace("<!--", "").replace("-->", "");
-        loop {
-            let next = kses_inner(&content, allowed);
-            if next == content {
-                break;
-            }
-            content = next;
-        }
-        if content.is_empty() {
-            return String::new();
-        }
-        static DASHES: OnceLock<Regex> = OnceLock::new();
-        let content = re(&DASHES, r"--+").replace_all(&content, "-").into_owned();
-        let content = content.strip_suffix('-').unwrap_or(&content).to_owned();
-        return format!("<!--{content}-->");
-    }
-    let Some(caps) = re(&TAG, r"^<\s*(/\s*)?([a-zA-Z0-9-]+)([^>]*)>?$").captures(&token) else {
-        return String::new();
-    };
-    let slash = caps.get(1).map_or("", |m| m.as_str()).trim();
-    let element = &caps[2];
-    if allowed.attributes(element).is_none() {
-        return String::new();
-    }
-    if !slash.is_empty() {
-        return format!("</{element}>");
-    }
-    attr_tag(element, &caps[3], allowed)
-}
-
-/// The tokens `wp_kses_split()` cuts the content into: comments, tags, and a lone `>`.
-fn split(content: &str, allowed: &Allowed) -> String {
-    static TOKENS: OnceLock<Regex> = OnceLock::new();
-    re(&TOKENS, r"(?s)(<!--.*?(-->|$))|(<[^>]*(>|$)|>)")
-        .replace_all(content, |caps: &regex::Captures| split2(&caps[0], allowed))
-        .into_owned()
-}
-
 /// `wp_pre_kses_less_than()`: a `<` that no `>` closes is text.
 pub fn pre_kses_less_than(content: &str) -> String {
     static CELL: OnceLock<FancyRegex> = OnceLock::new();
@@ -695,31 +461,1054 @@ pub fn pre_kses_less_than(content: &str) -> String {
         .into_owned()
 }
 
-/// `wp_kses()` of the content after the entities were normalized (the recursion of comments).
-fn kses_inner(content: &str, allowed: &Allowed) -> String {
-    let content = no_null(content, false);
-    let content = normalize_entities(&content);
-    let content = pre_kses_less_than(&content);
-    split(&content, allowed)
+// ---------------------------------------------------------------------------------------------- wp_sanitize_html_kses
+
+/// The rules `wp_kses_allowed_html()` gives one attribute of an element.
+enum Spec {
+    /// `true`: any value.
+    Any,
+    /// `array( 'valueless' => 'y' )` (`download` of a link).
+    Valueless,
+    /// `array( 'required' => true, 'value_callback' => '_wp_kses_allow_pdf_objects' )` (`data` of an object).
+    RequiredPdf,
+    /// `array( 'required' => true, 'values' => array( 'application/pdf' ) )` (`type` of an object).
+    RequiredValues(&'static [&'static str]),
+}
+
+impl Allowed {
+    /// `$allowed_html[ $element ][ $name ]` after the `data-*` names were filled in.
+    fn spec(&self, element: &str, name: &str) -> Option<Spec> {
+        if !self.permits(element, name) {
+            return None;
+        }
+        if self.post {
+            match (element, name) {
+                ("a", "download") => return Some(Spec::Valueless),
+                ("object", "data") => return Some(Spec::RequiredPdf),
+                ("object", "type") => return Some(Spec::RequiredValues(&["application/pdf"])),
+                _ => {}
+            }
+        }
+        Some(Spec::Any)
+    }
+
+    /// The attributes of `element` that carry `'required' => true`.
+    fn required(&self, element: &str) -> Vec<&'static str> {
+        if self.post && element == "object" && self.tags.contains_key("object") {
+            vec!["data", "type"]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// `_wp_kses_directive_binds_value_restricted_attribute()` for the attribute `name` of `element`.
+    fn binds_restricted(&self, element: &str, name: &str) -> bool {
+        self.post && element == "object" && binds_restricted_object_attribute(self, name)
+    }
+}
+
+/// `wp_kses_check_attr_val()` for the rules of `spec`. `_wp_kses_allow_pdf_objects()` needs the upload URL of the
+/// site, which is not in reach here, so no `object` passes it.
+fn check_spec(spec: &Spec, value: &str, valueless: bool) -> bool {
+    match spec {
+        Spec::Any => true,
+        Spec::Valueless => valueless,
+        Spec::RequiredPdf => false,
+        Spec::RequiredValues(values) => values.contains(&value.to_ascii_lowercase().as_str()),
+    }
+}
+
+/// `strspn()` / `strcspn()` limited to `length` bytes from `at`.
+fn span_in(text: &[u8], at: usize, length: usize, set: &[u8], inside: bool) -> usize {
+    let end = (at + length).min(text.len());
+    text.get(at..end).map_or(0, |part| {
+        part.iter()
+            .take_while(|b| set.contains(b) == inside)
+            .count()
+    })
+}
+
+/// PHP's `trim()` with its default characters.
+fn php_trim(s: &str) -> &str {
+    s.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0b'])
+}
+
+/// The `normalize_text()` of `wp_sanitize_html_kses()`: the character references of a span normalized (numeric
+/// ones rebuilt, missing semicolons added, a lone `&` escaped) and the syntax characters escaped.
+fn normalize_text(context: Context, html: &[u8], start: usize, length: usize) -> Vec<u8> {
+    let mut output: Vec<u8> = Vec::new();
+    let mut at = start;
+    let mut was_at = start;
+    let end = start + length;
+    while at < end {
+        let next_at = at + span_in(html, at, end - at, b"&", false);
+        if next_at >= end {
+            break;
+        }
+        let decoded = read_character_reference(context, html, next_at);
+        let ref_length = decoded.as_ref().map_or(0, |(_, l)| *l);
+        let remaining_length = start + length - next_at;
+        if end < html.len()
+            && ((decoded.is_some() && ref_length > remaining_length)
+                || (decoded.is_none() && context == Context::Attribute && remaining_length <= 7))
+        {
+            output.extend_from_slice(&html[was_at..next_at]);
+            let part = html[next_at..next_at + remaining_length].to_vec();
+            output.extend(normalize_text(context, &part, 0, remaining_length));
+            was_at = end;
+            break;
+        }
+        let Some((decoded, ref_length)) = decoded else {
+            output.extend_from_slice(&html[was_at..next_at]);
+            output.extend_from_slice(b"&amp;");
+            at = next_at + 1;
+            was_at = at;
+            continue;
+        };
+        let has_semicolon = html[next_at + ref_length - 1] == b';';
+        if html[next_at + 1] == b'#' {
+            let digits_end = next_at + ref_length - usize::from(has_semicolon);
+            let hex_sigil = html[next_at + 2];
+            let is_hex = hex_sigil == b'x' || hex_sigil == b'X';
+            let digits_at = next_at + if is_hex { 3 } else { 2 };
+            let zero_count = span_in(html, digits_at, digits_end - digits_at, b"0", true);
+            let non_zero_start = digits_at + zero_count;
+            let digit_count = digits_end - non_zero_start;
+            let has_no_lowers =
+                span_in(html, non_zero_start, digit_count, b"abcdef", false) == digit_count;
+            // `substr_compare( $html, 'FFFD' or '65533', ..., $digit_count, true )`.
+            let needle: &[u8] = if is_hex { b"FFFD" } else { b"65533" };
+            let compared = {
+                let hay = &html[non_zero_start..];
+                let n = hay.len().min(needle.len()).min(digit_count);
+                hay[..n].eq_ignore_ascii_case(&needle[..n])
+                    && digit_count.min(hay.len()) == digit_count.min(needle.len())
+            };
+            if decoded == "\u{fffd}" && (digit_count == 0 || !compared) {
+                output.extend_from_slice(&html[was_at..next_at]);
+                output.extend_from_slice("\u{fffd}".as_bytes());
+                at = next_at + ref_length;
+                was_at = at;
+                continue;
+            }
+            if zero_count == 0 && has_semicolon && (!is_hex || (hex_sigil == b'x' && has_no_lowers))
+            {
+                at = next_at + ref_length;
+                continue;
+            }
+            output.extend_from_slice(&html[was_at..next_at]);
+            output.extend_from_slice(b"&#");
+            if is_hex {
+                output.push(b'x');
+            }
+            output.extend(html[non_zero_start..non_zero_start + digit_count].to_ascii_uppercase());
+            output.push(b';');
+            at = next_at + ref_length;
+            was_at = at;
+            continue;
+        }
+        if has_semicolon {
+            at = next_at + ref_length;
+            continue;
+        }
+        output.extend_from_slice(&html[was_at..next_at + ref_length]);
+        output.push(b';');
+        at = next_at + ref_length;
+        was_at = at;
+    }
+    if was_at == start {
+        output = html[start..start + length].to_vec();
+    } else if was_at < end {
+        output.extend_from_slice(&html[was_at..end]);
+    }
+    let mut escaped = Vec::with_capacity(output.len());
+    for b in output {
+        match b {
+            b'<' => escaped.extend_from_slice(b"&lt;"),
+            b'>' => escaped.extend_from_slice(b"&gt;"),
+            b'"' if context == Context::Attribute => escaped.extend_from_slice(b"&quot;"),
+            b'\'' if context == Context::Attribute => escaped.extend_from_slice(b"&apos;"),
+            b => escaped.push(b),
+        }
+    }
+    escaped
+}
+
+/// `strtr()` with one-byte keys.
+fn strtr_bytes(text: &[u8], map: &[(u8, &str)]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    for &b in text {
+        match map.iter().find(|(k, _)| *k == b) {
+            Some((_, r)) => out.extend_from_slice(r.as_bytes()),
+            None => out.push(b),
+        }
+    }
+    out
+}
+
+/// `WP_HTML_Tag_Processor::get_script_content_type()` for the `type` and `language` a new SCRIPT tag gets.
+fn script_content_type(attributes: &[(String, String)]) -> Option<&'static str> {
+    // `get_enqueued_attribute_value()`: `true` without `=`, else the decoded value between the quotes.
+    let enqueued = |name: &str| {
+        attributes
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, text)| match text.find('=') {
+                None => AttrValue::True,
+                Some(eq) => AttrValue::Str(crate::html_api::decode_attribute(
+                    &text[eq + 2..text.len() - 1],
+                )),
+            })
+    };
+    let kind = enqueued("type");
+    let lang = enqueued("language");
+    let empty = |v: &Option<AttrValue>| match v {
+        Some(AttrValue::True) => true,
+        Some(AttrValue::Str(s)) => s.is_empty(),
+        None => false,
+    };
+    if empty(&kind) {
+        return Some("javascript");
+    }
+    if kind.is_none() && (lang.is_none() || empty(&lang)) {
+        return Some("javascript");
+    }
+    let type_string = match (&kind, &lang) {
+        (Some(AttrValue::Str(t)), _) => t.trim_matches([' ', '\t', '\x0c', '\r', '\n']).to_owned(),
+        (_, Some(AttrValue::Str(l))) => format!("text/{l}"),
+        _ => "text/1".to_owned(),
+    };
+    match type_string.to_ascii_lowercase().as_str() {
+        "application/ecmascript"
+        | "application/javascript"
+        | "application/x-ecmascript"
+        | "application/x-javascript"
+        | "text/ecmascript"
+        | "text/javascript"
+        | "text/javascript1.0"
+        | "text/javascript1.1"
+        | "text/javascript1.2"
+        | "text/javascript1.3"
+        | "text/javascript1.4"
+        | "text/javascript1.5"
+        | "text/jscript"
+        | "text/livescript"
+        | "text/x-ecmascript"
+        | "text/x-javascript"
+        | "module" => Some("javascript"),
+        "importmap" | "speculationrules" | "application/json" | "text/json" => Some("json"),
+        _ => None,
+    }
+}
+
+/// `WP_HTML_Tag_Processor::escape_javascript_script_contents()`.
+fn escape_javascript_script_contents(source: &[u8]) -> Vec<u8> {
+    let end = source.len();
+    let (mut at, mut was_at) = (0, 0);
+    let mut escaped: Vec<u8> = Vec::new();
+    while at < end {
+        let Some(tag_at) = crate::html_api::strpos(source, b"<", at) else {
+            break;
+        };
+        let mut tag_name_at = tag_at + 1;
+        if tag_name_at < end && source[tag_name_at] == b'/' {
+            tag_name_at += 1;
+        }
+        if !source
+            .get(tag_name_at..tag_name_at + 6)
+            .is_some_and(|s| s.eq_ignore_ascii_case(b"script"))
+        {
+            at = tag_at + 1;
+            continue;
+        }
+        if !source
+            .get(tag_name_at + 6)
+            .is_some_and(|b| b" \t\x0c\r\n/>".contains(b))
+        {
+            at = tag_name_at + 6;
+            continue;
+        }
+        escaped.extend_from_slice(&source[was_at..tag_name_at]);
+        escaped.extend_from_slice(if source[tag_name_at] == b's' {
+            b"\\u0073"
+        } else {
+            b"\\u0053"
+        });
+        was_at = tag_name_at + 1;
+        at = tag_name_at + 7;
+    }
+    if escaped.is_empty() {
+        return source.to_vec();
+    }
+    if was_at < end {
+        escaped.extend_from_slice(&source[was_at..]);
+    }
+    escaped
+}
+
+/// `set_modifiable_text()` of a new SCRIPT, STYLE, IFRAME, NOEMBED, NOFRAMES or XMP tag; `None` where it refuses.
+fn atomic_text(tag: &str, attributes: &[(String, String)], text: &[u8]) -> Option<Vec<u8>> {
+    match tag {
+        "SCRIPT" => {
+            if script_content_type(attributes).is_some() {
+                return Some(escape_javascript_script_contents(text));
+            }
+            static SCRIPT: OnceLock<regex::bytes::Regex> = OnceLock::new();
+            let pattern = SCRIPT.get_or_init(|| {
+                regex::bytes::Regex::new(r"(?i-u)</?script[ \t\x0c\r\n/>]").expect("pattern")
+            });
+            (!pattern.is_match(text)).then(|| text.to_vec())
+        }
+        "STYLE" => {
+            static STYLE: OnceLock<regex::bytes::Regex> = OnceLock::new();
+            let pattern = STYLE
+                .get_or_init(|| regex::bytes::Regex::new(r"(?i-u)</(style)").expect("pattern"));
+            Some(pattern.replace_all(text, &b"\\3c\\2f${1}"[..]).into_owned())
+        }
+        _ => {
+            let closer = format!(r"(?i-u)</{}[ \t\x0c\r\n/>]", regex::escape(tag));
+            let pattern = regex::bytes::Regex::new(&closer).ok()?;
+            (!pattern.is_match(text)).then(|| text.to_vec())
+        }
+    }
+}
+
+/// `filter_block_kses_value()`: every string, keys included, through `wp_kses()`; the `tagName` of a template part
+/// must be an allowed element.
+fn filter_block_kses_value(value: Php, allowed: &Allowed, block_name: &str) -> Php {
+    match value {
+        Php::Str(s) => Php::Str(sanitize(&s, allowed)),
+        Php::Arr(array) => {
+            let mut out = array.clone();
+            for (key, inner) in array {
+                let filtered_key = match &key {
+                    Key::Str(s) => Key::from_string(sanitize(s, allowed)),
+                    Key::Int(_) => key.clone(),
+                };
+                let mut filtered = filter_block_kses_value(inner, allowed, block_name);
+                if block_name == "core/template-part"
+                    && filtered_key == Key::Str("tagName".to_owned())
+                {
+                    filtered = template_part_tag_name(filtered, allowed);
+                }
+                if filtered_key != key {
+                    out.retain(|(k, _)| *k != key);
+                }
+                crate::kses_json::array_set(&mut out, filtered_key, filtered);
+            }
+            Php::Arr(out)
+        }
+        other => other,
+    }
+}
+
+/// `filter_block_core_template_part_attributes()` for a `tagName`.
+fn template_part_tag_name(value: Php, allowed: &Allowed) -> Php {
+    let empty = match &value {
+        Php::Null => true,
+        Php::Bool(b) => !b,
+        Php::Int(n) => *n == 0,
+        Php::Float(f) => *f == 0.0,
+        Php::Str(s) => s.is_empty() || s == "0",
+        Php::Arr(a) => a.is_empty(),
+    };
+    if empty {
+        return value;
+    }
+    match &value {
+        Php::Str(s) if allowed.allows_tag(s) => value,
+        _ => Php::Str(String::new()),
+    }
+}
+
+/// The elements whose start tag may leave foreign content (`could_escape_foreign_content()`).
+const FOREIGN_BREAKOUTS: [&str; 44] = [
+    "B",
+    "BIG",
+    "BLOCKQUOTE",
+    "BODY",
+    "BR",
+    "CENTER",
+    "CODE",
+    "DD",
+    "DIV",
+    "DL",
+    "DT",
+    "EM",
+    "EMBED",
+    "H1",
+    "H2",
+    "H3",
+    "H4",
+    "H5",
+    "H6",
+    "HEAD",
+    "HR",
+    "I",
+    "IMG",
+    "LI",
+    "LISTING",
+    "MENU",
+    "META",
+    "NOBR",
+    "OL",
+    "P",
+    "PRE",
+    "RUBY",
+    "S",
+    "SMALL",
+    "SPAN",
+    "STRONG",
+    "STRIKE",
+    "SUB",
+    "SUP",
+    "TABLE",
+    "TT",
+    "U",
+    "UL",
+    "VAR",
+];
+
+/// The special atomic elements of `wp_sanitize_html_kses()`.
+const SPECIAL_ATOMIC: [&str; 8] = [
+    "IFRAME", "NOEMBED", "NOFRAMES", "SCRIPT", "STYLE", "TEXTAREA", "TITLE", "XMP",
+];
+
+struct Sanitizer<'a> {
+    p: TagProcessor,
+    allowed: &'a Allowed,
+    foreign_content_stack: Vec<String>,
+    math_annotation_xml_depth: usize,
+    template_column_groups: Vec<Option<bool>>,
+}
+
+impl Sanitizer<'_> {
+    /// `next_token()` of the sanitizer: a template whose contents a browser parses as a column group does not
+    /// insert special atomic elements.
+    fn next_token(&mut self) -> bool {
+        self.p.inserts_special_atomic_elements =
+            self.template_column_groups.last() != Some(&Some(true));
+        self.p.next_token()
+    }
+
+    /// `note_written_start_tag()`.
+    fn note_written_start_tag(&mut self, token_name: &str, namespace: Namespace) {
+        let Some(innermost) = self.template_column_groups.last_mut() else {
+            return;
+        };
+        if innermost.is_some() {
+            return;
+        }
+        if namespace == Namespace::Html
+            && matches!(
+                token_name,
+                "BASE"
+                    | "BASEFONT"
+                    | "BGSOUND"
+                    | "LINK"
+                    | "META"
+                    | "NOFRAMES"
+                    | "SCRIPT"
+                    | "STYLE"
+                    | "TEMPLATE"
+                    | "TITLE"
+            )
+        {
+            return;
+        }
+        *innermost = Some(namespace == Namespace::Html && token_name == "COL");
+    }
+
+    /// `could_escape_foreign_content()`.
+    fn could_escape_foreign_content(&self, in_mathml_text: bool, in_svg_html: bool) -> bool {
+        let token_name = self.p.get_token_name().unwrap_or_default();
+        let is_closer = self.p.is_tag_closer();
+        let namespace = self.p.get_namespace();
+        let self_closing = !is_closer && self.p.has_self_closing_flag();
+        if !is_closer && in_svg_html {
+            return true;
+        }
+        if !is_closer && in_mathml_text {
+            return !(self_closing && (token_name == "MGLYPH" || token_name == "MALIGNMARK"));
+        }
+        if !is_closer
+            && token_name == "FONT"
+            && (self.p.get_attribute("color").is_some()
+                || self.p.get_attribute("face").is_some()
+                || self.p.get_attribute("size").is_some())
+        {
+            return true;
+        }
+        if (!is_closer && FOREIGN_BREAKOUTS.contains(&token_name.as_str()))
+            || (is_closer && (token_name == "BR" || token_name == "P"))
+        {
+            return true;
+        }
+        if namespace == Namespace::Math && !is_closer && !self_closing {
+            if token_name == "ANNOTATION-XML"
+                && let Some(AttrValue::Str(encoding)) = self.p.get_attribute("encoding")
+                && (encoding.eq_ignore_ascii_case("text/html")
+                    || encoding.eq_ignore_ascii_case("application/xhtml+xml"))
+            {
+                return true;
+            }
+            if token_name == "SVG" && self.math_annotation_xml_depth > 0 {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `sanitize()`.
+    fn sanitize(&mut self) -> Vec<u8> {
+        let mut template_depth = 0usize;
+        let mut output: Vec<u8> = Vec::new();
+        let mut input_special_newline_at: Option<usize> = None;
+        let mut special_newline_at: Option<usize> = None;
+        let mut foreign_content_starts_at = usize::MAX;
+        let mut open_blocks: Vec<String> = Vec::new();
+        let mut open_blocks_at: Vec<usize> = Vec::new();
+        let mut foreign_closed_blocks: Vec<String> = Vec::new();
+        let mut in_mathml_text = false;
+        let mut in_svg_html = false;
+
+        'tokens: while self.next_token() {
+            let token_name = self.p.get_token_name().unwrap_or_default();
+            let Some(token_type) = self.p.get_token_type() else {
+                break;
+            };
+            let mut namespace = self.p.get_namespace();
+            let is_closer = self.p.is_tag_closer();
+            let Some(here) = self.p.get_span() else {
+                break;
+            };
+
+            if !is_closer
+                && namespace == Namespace::Html
+                && (token_name == "PRE" || token_name == "LISTING")
+            {
+                input_special_newline_at = Some(here.start + here.length);
+            }
+            if token_name == "NOSCRIPT" && !is_closer {
+                break;
+            }
+            if token_name == "FRAMESET" && namespace == Namespace::Html {
+                continue;
+            }
+            if token_name == "PLAINTEXT" && namespace == Namespace::Html && !is_closer {
+                if template_depth > 0 && !self.allowed.allows_tag("template") {
+                    break;
+                }
+                let text = &self.p.html()[here.start + here.length..];
+                if special_newline_at == Some(output.len())
+                    && text.first().is_some_and(|b| *b == b'\n' || *b == b'\r')
+                {
+                    output.push(b'\n');
+                }
+                let text = normalize_newlines(text);
+                output.extend(strtr_bytes(
+                    &text,
+                    &[
+                        (0, "\u{fffd}"),
+                        (b'<', "&lt;"),
+                        (b'&', "&amp;"),
+                        (b'>', "&gt;"),
+                    ],
+                ));
+                break;
+            }
+
+            let in_text_integration_point = in_mathml_text || (!is_closer && in_svg_html);
+            let mut text = if token_type == TokenType::Text {
+                Vec::new()
+            } else {
+                self.p.get_modifiable_text()
+            };
+
+            let is_svg_or_math = token_name == "MATH" || token_name == "SVG";
+            let has_self_closing_flag = !is_closer && self.p.has_self_closing_flag();
+            if is_svg_or_math && !is_closer && namespace == Namespace::Html {
+                self.p.change_parsing_namespace(if token_name == "MATH" {
+                    Namespace::Math
+                } else {
+                    Namespace::Svg
+                });
+                namespace = self.p.get_namespace();
+            }
+
+            if namespace != Namespace::Html && token_type == TokenType::Tag {
+                if is_closer {
+                    let open_element = self.foreign_content_stack.pop();
+                    if open_element.as_deref() != Some(token_name.as_str()) {
+                        break;
+                    }
+                    if namespace == Namespace::Math && token_name == "ANNOTATION-XML" {
+                        self.math_annotation_xml_depth =
+                            self.math_annotation_xml_depth.saturating_sub(1);
+                    }
+                    if self.foreign_content_stack.is_empty() {
+                        foreign_content_starts_at = usize::MAX;
+                    }
+                } else {
+                    if self.foreign_content_stack.is_empty() {
+                        foreign_content_starts_at = output.len();
+                    }
+                    self.foreign_content_stack.push(token_name.clone());
+                    if namespace == Namespace::Math && token_name == "ANNOTATION-XML" {
+                        self.math_annotation_xml_depth += 1;
+                    }
+                }
+            }
+
+            if token_name == "TEMPLATE" && namespace == Namespace::Html && !is_closer {
+                template_depth += 1;
+                self.template_column_groups.push(None);
+            }
+
+            let skip_token = (template_depth > 0 && !self.allowed.allows_tag("template"))
+                || self
+                    .foreign_content_stack
+                    .first()
+                    .is_some_and(|root| !self.allowed.allows_tag(&root.to_ascii_lowercase()));
+
+            match token_type {
+                TokenType::Text => 'text: {
+                    if skip_token {
+                        break 'text;
+                    }
+                    let html = self.p.html();
+                    let mut text = normalize_newlines(&normalize_text(
+                        Context::Data,
+                        html,
+                        here.start,
+                        here.length,
+                    ));
+                    let mut special_newline: Vec<u8> = b"\n".to_vec();
+                    if input_special_newline_at == Some(here.start) {
+                        let (starting, newline_length) = match text.first() {
+                            Some(b'&') => match read_character_reference(Context::Data, &text, 0) {
+                                Some((c, l)) => (c.into_bytes(), l),
+                                None => (Vec::new(), 1),
+                            },
+                            Some(b) => (vec![*b], 1),
+                            None => (Vec::new(), 1),
+                        };
+                        if starting == b"\n" {
+                            special_newline = text[..newline_length].to_vec();
+                            text = text[newline_length..].to_vec();
+                        }
+                    }
+                    let text = if namespace == Namespace::Html || in_text_integration_point {
+                        text.into_iter().filter(|b| *b != 0).collect::<Vec<u8>>()
+                    } else {
+                        strtr_bytes(&text, &[(0, "\u{fffd}")])
+                    };
+                    if special_newline_at == Some(output.len()) && !text.is_empty() {
+                        let starting: Vec<u8> = if text[0] == b'&' {
+                            read_character_reference(Context::Data, &text, 0)
+                                .map(|(c, _)| c.into_bytes())
+                                .unwrap_or_default()
+                        } else {
+                            vec![text[0]]
+                        };
+                        if starting.first().is_some_and(|b| *b == b'\r' || *b == b'\n') {
+                            output.extend_from_slice(&special_newline);
+                        }
+                    }
+                    output.extend(text);
+                }
+                TokenType::Doctype
+                | TokenType::PresumptuousTag
+                | TokenType::ProcessingInstruction => {}
+                TokenType::FunkyComment => {
+                    if !skip_token && !text.contains(&b'<') {
+                        output.extend_from_slice(
+                            &self.p.html()[here.start..here.start + here.length],
+                        );
+                    }
+                }
+                TokenType::Comment => 'comment: {
+                    if skip_token || self.p.get_comment_type() != Some(CommentType::HtmlComment) {
+                        break 'comment;
+                    }
+                    let comment = self.p.html()[here.start..here.start + here.length].to_vec();
+                    if comment[comment.len() - 2] == b'!' {
+                        break 'comment;
+                    }
+                    if let Some(delimiter) =
+                        crate::html_api::first_block_delimiter(&comment).filter(|d| d.at == 0)
+                    {
+                        let block_type = delimiter.block_type(&comment);
+                        let implicit = block_type
+                            .strip_prefix("core/")
+                            .unwrap_or(&block_type)
+                            .to_owned();
+                        match delimiter.kind {
+                            DelimiterType::Opener => {
+                                open_blocks.push(implicit.clone());
+                                open_blocks_at.push(output.len());
+                            }
+                            DelimiterType::Closer => {
+                                if open_blocks.is_empty() {
+                                    break 'comment;
+                                }
+                                let closed_block = open_blocks.pop().unwrap_or_default();
+                                let closed_block_at = open_blocks_at.pop().unwrap_or(0);
+                                if namespace != Namespace::Html
+                                    && closed_block_at < foreign_content_starts_at
+                                {
+                                    foreign_closed_blocks.push(closed_block);
+                                }
+                            }
+                            DelimiterType::Void => {}
+                        }
+                        // `allocate_and_return_parsed_attributes()`, then `filter_block_kses_value()` for openers.
+                        let mut attributes = if delimiter.kind == DelimiterType::Closer
+                            || delimiter.json_length == 0
+                        {
+                            None
+                        } else {
+                            crate::kses_json::decode(
+                                &comment
+                                    [delimiter.json_at..delimiter.json_at + delimiter.json_length],
+                            )
+                            .filter(|v| matches!(v, Php::Arr(_)))
+                        };
+                        if delimiter.kind != DelimiterType::Closer
+                            && let Some(value) = attributes.take()
+                        {
+                            attributes =
+                                Some(filter_block_kses_value(value, self.allowed, &block_type));
+                        }
+                        let voider = if delimiter.kind == DelimiterType::Void {
+                            "/"
+                        } else {
+                            ""
+                        };
+                        let has_attributes =
+                            matches!(&attributes, Some(Php::Arr(a)) if !a.is_empty());
+                        text = if delimiter.kind == DelimiterType::Closer {
+                            format!(" /wp:{implicit} ").into_bytes()
+                        } else if has_attributes {
+                            let serialized = crate::kses_json::serialize_block_attributes(
+                                attributes.as_ref().unwrap_or(&Php::Null),
+                            );
+                            format!(" wp:{implicit} {serialized} {voider}").into_bytes()
+                        } else {
+                            format!(" wp:{implicit} {voider}").into_bytes()
+                        };
+                    }
+                    output.extend_from_slice(b"<!--");
+                    output.extend(strtr_bytes(&text, &[(b'<', "&lt;")]));
+                    output.extend_from_slice(b"-->");
+                }
+                TokenType::CdataSection => {
+                    if !skip_token {
+                        output.extend(strtr_bytes(
+                            &text,
+                            &[
+                                (0, "\u{fffd}"),
+                                (b'<', "&lt;"),
+                                (b'&', "&amp;"),
+                                (b'>', "&gt;"),
+                            ],
+                        ));
+                    }
+                }
+                TokenType::Tag => 'tag: {
+                    if namespace != Namespace::Html
+                        && self.could_escape_foreign_content(in_mathml_text, in_svg_html)
+                    {
+                        break 'tokens;
+                    }
+                    if skip_token {
+                        break 'tag;
+                    }
+                    let tag_name = token_name.to_ascii_lowercase();
+                    if !self.allowed.allows_tag(&tag_name) {
+                        break 'tag;
+                    }
+                    if is_closer {
+                        output.extend_from_slice(format!("</{tag_name}>").as_bytes());
+                        break 'tag;
+                    }
+                    let is_special_atomic_element = namespace == Namespace::Html
+                        && SPECIAL_ATOMIC.contains(&token_name.as_str());
+                    if is_special_atomic_element && !self.p.inserts_special_atomic_elements {
+                        break 'tag;
+                    }
+                    let expects_closer = !if namespace == Namespace::Html {
+                        crate::html_api::is_void(&token_name) || is_special_atomic_element
+                    } else {
+                        has_self_closing_flag
+                    };
+                    let self_closer = if namespace != Namespace::Html && has_self_closing_flag {
+                        " /"
+                    } else {
+                        ""
+                    };
+                    let mut required = self.allowed.required(&tag_name);
+                    // The attributes the new tag gets: name and the text `set_attribute()` enqueues.
+                    let mut new_attributes: Vec<(String, String)> = Vec::new();
+                    for name in self.p.get_attribute_names().unwrap_or_default() {
+                        let Some(spec) = self.allowed.spec(&tag_name, &name) else {
+                            continue;
+                        };
+                        if name.starts_with("data-wp-bind--")
+                            && self.allowed.binds_restricted(&tag_name, &name)
+                        {
+                            continue;
+                        }
+                        let raw_value = self.p.get_attribute(&name);
+                        let mut value = match &raw_value {
+                            Some(AttrValue::Str(s)) => s.clone(),
+                            _ => String::new(),
+                        };
+                        let given_value = value.clone();
+                        if name == "style" {
+                            if !matches!(raw_value, Some(AttrValue::Str(_))) {
+                                continue;
+                            }
+                            value = crate::safe_css::safecss_filter_attr(&value);
+                            if php_trim(&value).is_empty() {
+                                continue;
+                            }
+                        }
+                        if URI_ATTRIBUTES.contains(&name.as_str()) {
+                            value = bad_protocol(&value, &PROTOCOLS);
+                        }
+                        let is_true = raw_value == Some(AttrValue::True);
+                        if !check_spec(&spec, &value, is_true) {
+                            continue;
+                        }
+                        // `set_attribute()` refuses names with syntax or control characters or noncharacters.
+                        if name.is_empty()
+                            || name.bytes().any(|b| b"\"'>&</ =".contains(&b) || b < 0x20)
+                            || crate::html_api::has_noncharacters(&name)
+                        {
+                            continue;
+                        }
+                        let attribute_text = if is_true && value.is_empty() {
+                            format!(" {name}")
+                        } else {
+                            let mut escaped: Option<Vec<u8>> = None;
+                            if matches!(raw_value, Some(AttrValue::Str(_)))
+                                && given_value == value
+                                && let Some(original) = self.p.attribute_span(&name)
+                            {
+                                let html = self.p.html();
+                                let original_at = original.start;
+                                let original_end = original.start + original.length;
+                                let equals_at = original_at
+                                    + 1
+                                    + span_in(
+                                        html,
+                                        original_at + 1,
+                                        original.length - 1,
+                                        b"=",
+                                        false,
+                                    );
+                                if equals_at < original_end
+                                    && matches!(html[original_end - 1], b'"' | b'\'')
+                                {
+                                    let quoting_at = equals_at
+                                        + 1
+                                        + span_in(
+                                            html,
+                                            equals_at + 1,
+                                            original_end - equals_at - 1,
+                                            WHITESPACE,
+                                            true,
+                                        );
+                                    if html[original_end - 1] == html[quoting_at] {
+                                        let inner = normalize_text(
+                                            Context::Attribute,
+                                            html,
+                                            quoting_at + 1,
+                                            (original_end - quoting_at).saturating_sub(2),
+                                        );
+                                        escaped = Some(strtr_bytes(
+                                            &normalize_newlines(&inner),
+                                            &[(0, "\u{fffd}")],
+                                        ));
+                                    }
+                                }
+                            }
+                            let escaped = escaped.unwrap_or_else(|| {
+                                strtr_bytes(
+                                    value.as_bytes(),
+                                    &[
+                                        (b'\r', "&#xD;"),
+                                        (b'"', "&quot;"),
+                                        (b'\'', "&apos;"),
+                                        (b'<', "&lt;"),
+                                        (b'&', "&amp;"),
+                                        (b'>', "&gt;"),
+                                        (b'[', "&#x5B;"),
+                                        (b']', "&#x5D;"),
+                                    ],
+                                )
+                            });
+                            format!(" {name}=\"{}\"", bytes_to_string(escaped))
+                        };
+                        new_attributes.push((name.clone(), attribute_text));
+                        required.retain(|r| *r != name);
+                    }
+
+                    let needs_special_newline = namespace == Namespace::Html
+                        && (token_name == "PRE" || token_name == "LISTING");
+                    if !required.is_empty() {
+                        if !expects_closer {
+                            break 'tag;
+                        }
+                        output.extend_from_slice(format!("<{tag_name}>").as_bytes());
+                        self.note_written_start_tag(&token_name, namespace);
+                        if needs_special_newline {
+                            special_newline_at = Some(output.len());
+                        }
+                        break 'tag;
+                    }
+
+                    let mut contents: Vec<u8> = Vec::new();
+                    if is_special_atomic_element {
+                        contents = match token_name.as_str() {
+                            "IFRAME" => Vec::new(),
+                            "TEXTAREA" | "TITLE" => {
+                                let span = self.p.text_span();
+                                let normalized = normalize_text(
+                                    Context::Data,
+                                    self.p.html(),
+                                    span.start,
+                                    span.length,
+                                );
+                                strtr_bytes(&normalized, &[(0, "\u{fffd}"), (b'\r', "&#xD;")])
+                            }
+                            "NOEMBED" | "NOFRAMES" | "XMP" => {
+                                let degraded =
+                                    strtr_bytes(&text, &[(b'<', "\u{27e8}"), (b'>', "\u{27e9}")]);
+                                atomic_text(&token_name, &new_attributes, &degraded)
+                                    .unwrap_or_default()
+                            }
+                            _ => {
+                                if contains_a_block_delimiter(&text) {
+                                    Vec::new()
+                                } else {
+                                    atomic_text(&token_name, &new_attributes, &text)
+                                        .unwrap_or_default()
+                                }
+                            }
+                        };
+                    }
+
+                    // `get_updated_html()` of the new tag: the attributes, all inserted at one place, come out in
+                    // the order of `sort_start_ascending()`, which compares their text.
+                    new_attributes.sort_by(|a, b| a.1.as_bytes().cmp(b.1.as_bytes()));
+                    output.push(b'<');
+                    output.extend_from_slice(tag_name.as_bytes());
+                    for (_, attribute) in &new_attributes {
+                        output.extend_from_slice(attribute.as_bytes());
+                    }
+                    output.extend_from_slice(self_closer.as_bytes());
+                    output.push(b'>');
+                    if is_special_atomic_element {
+                        output.extend(contents);
+                        output.extend_from_slice(format!("</{tag_name}>").as_bytes());
+                    }
+                    self.note_written_start_tag(&token_name, namespace);
+                    if needs_special_newline {
+                        special_newline_at = Some(output.len());
+                    }
+                }
+            }
+
+            // Re-enter the HTML namespace.
+            if namespace != Namespace::Html {
+                if has_self_closing_flag {
+                    self.foreign_content_stack.pop();
+                    if namespace == Namespace::Math && token_name == "ANNOTATION-XML" {
+                        self.math_annotation_xml_depth =
+                            self.math_annotation_xml_depth.saturating_sub(1);
+                    }
+                }
+                if self.foreign_content_stack.is_empty() {
+                    in_mathml_text = false;
+                    in_svg_html = false;
+                    self.p.change_parsing_namespace(Namespace::Html);
+                    foreign_content_starts_at = usize::MAX;
+                    foreign_closed_blocks.clear();
+                } else if token_type == TokenType::Tag && !has_self_closing_flag {
+                    match token_name.as_str() {
+                        "MI" | "MN" | "MO" | "MS" | "MTEXT" => {
+                            in_mathml_text = !is_closer && namespace == Namespace::Math;
+                        }
+                        "DESC" | "FOREIGNOBJECT" | "TITLE" => {
+                            in_svg_html = !is_closer && namespace == Namespace::Svg;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+
+            if token_name == "TEMPLATE"
+                && template_depth > 0
+                && is_closer
+                && namespace == Namespace::Html
+            {
+                template_depth -= 1;
+                self.template_column_groups.pop();
+            }
+        }
+
+        let mut sanitized = output[..foreign_content_starts_at.min(output.len())].to_vec();
+        if template_depth > 0 && self.allowed.allows_tag("template") {
+            sanitized.extend("</template>".repeat(template_depth).into_bytes());
+        }
+        for block_name in &foreign_closed_blocks {
+            sanitized.extend_from_slice(format!("<!-- /wp:{block_name} -->").as_bytes());
+        }
+        for i in (0..open_blocks.len()).rev() {
+            if open_blocks_at[i] >= foreign_content_starts_at {
+                continue;
+            }
+            sanitized.extend_from_slice(format!("<!-- /wp:{} -->", open_blocks[i]).as_bytes());
+        }
+        sanitized
+    }
+}
+
+/// `contains_a_block_delimiter()`.
+fn contains_a_block_delimiter(text: &[u8]) -> bool {
+    !text.is_empty() && crate::html_api::first_block_delimiter(text).is_some()
+}
+
+const WHITESPACE: &[u8] = b" \t\x0c\r\n";
+
+/// `wp_sanitize_html_kses()`, the `wp_kses()` of WordPress 7.2: the content is tokenized with the HTML API and
+/// written again, element by element, with only what `allowed` permits. The `pre_kses` filters of WordPress
+/// (`wp_pre_kses_less_than()`, `wp_pre_kses_block_attributes()`) do not run in this mode; block delimiters are
+/// normalized and their attributes filtered here instead.
+fn sanitize(content: &str, allowed: &Allowed) -> String {
+    // Preserve legacy behavior of stripping unwanted C0 control characters.
+    let content: Vec<u8> = content
+        .bytes()
+        .filter(|b| !matches!(*b, 0x01..=0x08 | 0x0b | 0x0c | 0x0e..=0x1f))
+        .collect();
+    let mut sanitizer = Sanitizer {
+        p: TagProcessor::new(&content),
+        allowed,
+        foreign_content_stack: Vec::new(),
+        math_annotation_xml_depth: 0,
+        template_column_groups: Vec::new(),
+    };
+    bytes_to_string(sanitizer.sanitize())
 }
 
 /// `wp_kses( $content, $allowed )`.
 pub fn kses(content: &str, allowed: &Allowed) -> String {
-    kses_inner(content, allowed)
+    sanitize(content, allowed)
 }
 
-/// `wp_kses_post()` with the `pre_kses` filter `wp_pre_kses_block_attributes()`: `filter_blocks` is
-/// `filter_block_content()`, which runs after `wp_pre_kses_less_than()` and before the tags are split.
-pub fn kses_post_with_blocks(content: &str, filter_blocks: &dyn Fn(&str) -> String) -> String {
-    static POST: OnceLock<Allowed> = OnceLock::new();
-    let content = no_null(content, false);
-    let content = normalize_entities(&content);
-    let content = pre_kses_less_than(&content);
-    let content = filter_blocks(&content);
-    split(&content, POST.get_or_init(Allowed::post))
-}
-
-/// `wp_kses_post()`: what post content may contain.
+/// `wp_kses_post()`: what post content may contain, block delimiters included.
 pub fn kses_post(content: &str) -> String {
     static POST: OnceLock<Allowed> = OnceLock::new();
     kses(content, POST.get_or_init(Allowed::post))
@@ -877,8 +1666,9 @@ mod tests {
     #[test]
     fn tags_and_attributes_are_filtered() {
         assert_eq!(
+            // The contents of a SCRIPT element go with it (7.2).
             kses_data("<b onclick=x>t</b> <script>x</script>"),
-            "<b>t</b> x"
+            "<b>t</b> "
         );
         assert_eq!(
             kses_data("<a href=\"javascript:alert(1)\" title=x>hi</a>"),

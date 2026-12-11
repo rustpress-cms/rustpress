@@ -590,26 +590,27 @@ mod tests {
 
     #[test]
     fn verification_meta_matches_the_plugin() {
-        // Captured from `print_site_verification_meta()` of the plugin's code in the reference.
+        // Captured from `print_site_verification_meta()` of the plugin's code in the reference; since WordPress 7.2
+        // `wp_kses()` writes the attributes in sorted order and normalizes character references.
         assert_eq!(
             verification_meta("abc123"),
-            r#"<meta name="google-site-verification" content="abc123">"#
+            r#"<meta content="abc123" name="google-site-verification">"#
         );
         assert_eq!(
             verification_meta("a&amp;b\"c"),
-            r#"<meta name="google-site-verification" content="a&amp;b&quot;c">"#
+            r#"<meta content="a&amp;b&quot;c" name="google-site-verification">"#
         );
         assert_eq!(
             verification_meta(r#"&lt;meta name="google-site-verification" content="xyz" /&gt;"#),
-            r#"<meta name="google-site-verification" content="xyz" />"#
+            r#"<meta content="xyz" name="google-site-verification">"#
         );
         assert_eq!(
             verification_meta(r#"<meta name="google-site-verification" content="q" onload="x">"#),
-            r#"<meta name="google-site-verification" content="q">"#
+            r#"<meta content="q" name="google-site-verification">"#
         );
         assert_eq!(
             verification_meta("it&#039;s"),
-            r#"<meta name="google-site-verification" content="it&apos;s">"#
+            r#"<meta content="it&#39;s" name="google-site-verification">"#
         );
     }
 }
