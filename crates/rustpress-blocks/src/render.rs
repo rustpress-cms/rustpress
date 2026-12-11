@@ -329,6 +329,7 @@ impl<'a> Env<'a> {
                 content = crate::dimensions::render_dimensions_support(bt, &raw_attrs, content);
                 content =
                     crate::duotone::render_duotone_support(self, bt, name, &raw_attrs, content);
+                content = crate::supports::render_background_support(bt, &raw_attrs, content);
                 content = crate::variations::render_class_name(&raw_attrs, content);
                 content = crate::states::render_visibility_support(self, bt, &raw_attrs, content);
                 content = crate::custom_css::render_class_name(&raw_attrs, content);
