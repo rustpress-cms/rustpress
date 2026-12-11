@@ -493,8 +493,8 @@ pub async fn render(
         body.push_str(&format!("<link rel='stylesheet' id='mediaelement-css' href='{includes_url}/js/mediaelement/mediaelementplayer-legacy.min.css?ver=4.2.17' media='all' />\n<link rel='stylesheet' id='wp-mediaelement-css' href='{includes_url}/js/mediaelement/wp-mediaelement.min.css?ver={version}' media='all' />\n"));
         let mut printer = crate::plugin_assets::ScriptPrinter::new(
             &includes_url,
-            &crate::classic::script_version(&wp_root, "jquery-core", "3.7.1"),
-            &crate::classic::script_version(&wp_root, "jquery-migrate", "3.6.0"),
+            &crate::classic::script_version(wp_root, "jquery-core", "3.7.1"),
+            &crate::classic::script_version(wp_root, "jquery-migrate", "3.6.0"),
         )
         .with_packages(wp_root, site);
         body.push_str(&printer.core("jquery"));
