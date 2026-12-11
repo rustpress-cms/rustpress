@@ -2026,6 +2026,8 @@ against the branch; this entry is the part of the front end, the fixtures and th
 - **Checked.** Comparisons of block markup for every changed block (published, compared, deleted),
   `dev/block-states-compare.py` (runs on Linux now), the theme and block goldens. The compat run against 7.2 before
   the kses part: 798 URLs, 701 identical; the unexpected differences were jQuery Migrate (fixed) and the attribute
-  order and `<br>` of the new `wp_kses()` (post terms, testimonial patterns), which the kses part (PR #123) covers.
+  order and `<br>` of the new `wp_kses()` (post terms, testimonial patterns), which the kses part (PR #123) covers;
+  the theme's patterns now pass `wp_kses_post()` and `wp_kses_data()` through that kses instead of printing the text as
+  it is.
 - **Not followed yet** (listed in PLAN.md): `data-wp-html` and island namespaces of the Interactivity API, theme.json
   pseudo elements and form element states, the `reaction` avatar type, custom navigation overlays.

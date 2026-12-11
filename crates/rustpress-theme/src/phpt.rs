@@ -773,7 +773,9 @@ impl Parser<'_> {
             "esc_url" | "esc_url_raw" => string(esc_url(arg(0))),
             "esc_html" => string(esc_html(arg(0))),
             "esc_attr" => string(esc_attr(arg(0))),
-            "wp_kses_post" | "trim" | "strval" | "wp_kses_data" => string(arg(0).to_owned()),
+            "wp_kses_post" => string(rustpress_core::kses::kses_post(arg(0))),
+            "wp_kses_data" => string(rustpress_core::kses::kses_data(arg(0))),
+            "trim" | "strval" => string(arg(0).to_owned()),
             "strtolower" => string(arg(0).to_lowercase()),
             "strtoupper" => string(arg(0).to_uppercase()),
             "get_template_directory_uri" | "get_parent_theme_file_uri_base" => {
