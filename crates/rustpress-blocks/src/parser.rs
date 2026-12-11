@@ -497,13 +497,12 @@ fn next_delimiter(doc: &str, from: usize) -> Option<Token> {
         }
         // `allocate_and_return_parsed_attributes()`: closers have none, invalid JSON gives none.
         let mut attrs = Map::new();
-        if !has_closer || void_len == 1 {
-            if json_len > 0
-                && let Ok(Value::Object(map)) =
-                    php_json_decode(&String::from_utf8_lossy(&text[json_at..json_at + json_len]))
-            {
-                attrs = map;
-            }
+        if (!has_closer || void_len == 1)
+            && json_len > 0
+            && let Ok(Value::Object(map)) =
+                php_json_decode(&String::from_utf8_lossy(&text[json_at..json_at + json_len]))
+        {
+            attrs = map;
         }
         let name = &doc[namespace_at..name_at + name_len];
         let kind = if void_len == 1 {
