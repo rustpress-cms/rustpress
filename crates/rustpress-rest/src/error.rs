@@ -112,6 +112,8 @@ pub struct RestError {
     pre_dispatch: bool,
     /// `rest_missing_callback_param`: the parameters that were not sent.
     missing: Vec<String>,
+    /// `params` of the data: the parameter the message is about (`invalid_filter_error()` of the abilities).
+    params_of: Option<String>,
 }
 
 impl RestError {
@@ -124,7 +126,14 @@ impl RestError {
             after_permission: false,
             pre_dispatch: false,
             missing: Vec::new(),
+            params_of: None,
         }
+    }
+
+    /// Adds `params` with the parameter and the message to the data.
+    pub fn with_params(mut self, param: &str) -> Self {
+        self.params_of = Some(param.to_owned());
+        self
     }
 
     /// `rest_missing_callback_param`.
@@ -220,6 +229,12 @@ impl RestError {
         data.insert("status".into(), Value::from(self.status));
         if !self.missing.is_empty() {
             data.insert("params".into(), Value::from(self.missing.clone()));
+        }
+        if let Some(param) = &self.params_of {
+            data.insert(
+                "params".into(),
+                json!({ param.as_str(): self.message.render(site) }),
+            );
         }
         if let Some(p) = &self.param {
             let message = p.message.render(site);

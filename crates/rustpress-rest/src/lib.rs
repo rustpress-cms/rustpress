@@ -6,6 +6,8 @@
 //! with the same 401 errors WordPress gives to anonymous requests.
 
 mod abilities;
+mod abilities_content;
+mod abilities_users;
 mod comments;
 mod directory;
 pub mod edit;
@@ -16,6 +18,7 @@ mod meta;
 mod oembed;
 mod params;
 mod posts;
+mod schema;
 mod terms;
 mod users;
 mod util;
@@ -469,7 +472,11 @@ impl<'a> Rest<'a> {
                 bytes: Vec::new(),
             });
         }
-        if status == 200 || status == 201 {
+        // The run route of an ability turns off `data_processing` (WordPress 7.2): the result is served as the
+        // ability returned it, without `_fields` and `_embed`.
+        let processing = !(route.starts_with("/wp-abilities/v1/abilities/")
+            && route.trim_end_matches('/').ends_with("/run"));
+        if (status == 200 || status == 201) && processing {
             if let Some(rels) = embed_param(&params) {
                 self.embed_all(&mut data, rels.as_deref()).await?;
             }
