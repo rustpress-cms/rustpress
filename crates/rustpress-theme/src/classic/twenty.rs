@@ -2765,7 +2765,7 @@ async fn head(
     let mut printer = crate::plugin_assets::ScriptPrinter::new(
         &includes_url,
         &super::script_version(wp_root, "jquery-core", "3.7.1"),
-        &super::script_version(wp_root, "jquery-migrate", "3.4.1"),
+        &super::script_version(wp_root, "jquery-migrate", "3.6.0"),
     )
     .with_packages(wp_root, site);
     if preview.is_some() {
@@ -2897,7 +2897,7 @@ async fn wp_footer(
     let mut printer = crate::plugin_assets::ScriptPrinter::new(
         &includes_url,
         &super::script_version(wp_root, "jquery-core", "3.7.1"),
-        &super::script_version(wp_root, "jquery-migrate", "3.4.1"),
+        &super::script_version(wp_root, "jquery-migrate", "3.6.0"),
     )
     .with_packages(wp_root, site);
     if ctx

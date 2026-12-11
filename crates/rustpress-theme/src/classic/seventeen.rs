@@ -2030,7 +2030,7 @@ async fn head(
     let mut printer = crate::plugin_assets::ScriptPrinter::new(
         &includes_url,
         &super::script_version(wp_root, "jquery-core", "3.7.1"),
-        &super::script_version(wp_root, "jquery-migrate", "3.4.1"),
+        &super::script_version(wp_root, "jquery-migrate", "3.6.0"),
     )
     .with_packages(wp_root, site);
     // `customize-preview`, queued first, needs jQuery (through `customize-base`).
@@ -2210,7 +2210,7 @@ async fn wp_footer(
     let mut printer = crate::plugin_assets::ScriptPrinter::new(
         &site.site_url("wp-includes"),
         &super::script_version(wp_root, "jquery-core", "3.7.1"),
-        &super::script_version(wp_root, "jquery-migrate", "3.4.1"),
+        &super::script_version(wp_root, "jquery-migrate", "3.6.0"),
     )
     .with_packages(wp_root, site);
     if ctx
@@ -2327,7 +2327,7 @@ async fn preview_footer_scripts(
     let mut printer = crate::plugin_assets::ScriptPrinter::new(
         &site.site_url("wp-includes"),
         &super::script_version(wp_root, "jquery-core", "3.7.1"),
-        &super::script_version(wp_root, "jquery-migrate", "3.4.1"),
+        &super::script_version(wp_root, "jquery-migrate", "3.6.0"),
     )
     .with_packages(wp_root, site);
     printer.mark_printed(&["jquery"]);
