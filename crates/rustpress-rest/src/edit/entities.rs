@@ -561,6 +561,31 @@ impl Rest<'_> {
     }
 
     /// `GET wp/v2/entity-fields` and `GET wp/v2/entity-actions`.
+    /// The script modules of all registered entity actions and fields, without repeats. The fields of attachments
+    /// are unregistered and registered again, so they come after the other post types.
+    pub(crate) async fn entity_modules(&self) -> Result<(Vec<String>, Vec<String>)> {
+        fn add(list: &mut Vec<String>, entity: &Entity) {
+            for (module, _) in &entity.modules {
+                if !list.contains(module) {
+                    list.push(module.clone());
+                }
+            }
+        }
+        let names: Vec<String> = self.type_entries().into_iter().map(|e| e.name).collect();
+        let (mut actions, mut fields) = (Vec::new(), Vec::new());
+        for name in &names {
+            add(&mut actions, &self.entity_actions("postType", name).await?);
+            if name != "attachment" {
+                add(&mut fields, &self.entity_fields("postType", name));
+            }
+        }
+        if names.iter().any(|n| n == "attachment") {
+            add(&mut fields, &self.entity_fields("postType", "attachment"));
+        }
+        add(&mut fields, &self.entity_fields("root", "site"));
+        Ok((actions, fields))
+    }
+
     pub(crate) async fn entity_route(&self, fields: bool, args: &Args) -> Result<Outcome> {
         let missing: Vec<&str> = ["kind", "name"]
             .into_iter()

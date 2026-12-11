@@ -267,6 +267,31 @@ impl<'a> Rest<'a> {
         access: Option<edit::Access<'_>>,
         request: edit::Request,
     ) -> Result<Reply> {
+        let scoped = self.scoped(route, query, access, request);
+        // The terms of the posts of a list are read once for the request (`update_object_term_cache()`).
+        rustpress_db::Db::with_term_cache(scoped.handle_request(route, query)).await
+    }
+
+    /// The script modules of the entity actions and the entity fields registered for the user, in registration
+    /// order (`wp_get_all_registered_entity_action_modules()`, `wp_get_all_registered_entity_field_modules()`).
+    pub async fn entity_script_modules(
+        &self,
+        access: edit::Access<'_>,
+        request: edit::Request,
+    ) -> Result<(Vec<String>, Vec<String>)> {
+        self.scoped("/", "", Some(access), request)
+            .entity_modules()
+            .await
+    }
+
+    /// The handler of one request with its user.
+    fn scoped<'s>(
+        &'s self,
+        route: &str,
+        query: &str,
+        access: Option<edit::Access<'s>>,
+        request: edit::Request,
+    ) -> Rest<'s> {
         let mut blank = QueryResult::blank();
         if self.site.uses_pretty_permalinks() {
             blank.url_path = format!("/wp-json{route}");
@@ -300,7 +325,7 @@ impl<'a> Rest<'a> {
                     }),
                 );
         }
-        let scoped = Rest {
+        Rest {
             site: self.site,
             theme: self.theme,
             registry: self.registry,
@@ -321,9 +346,7 @@ impl<'a> Rest<'a> {
                     .clone(),
             ),
             widgets_retrieved: self.widgets_retrieved.clone(),
-        };
-        // The terms of the posts of a list are read once for the request (`update_object_term_cache()`).
-        rustpress_db::Db::with_term_cache(scoped.handle_request(route, query)).await
+        }
     }
 
     async fn handle_request(&self, route: &str, query: &str) -> Result<Reply> {

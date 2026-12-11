@@ -1987,5 +1987,8 @@ Part of the move to WordPress 7.2 (issue #121), compared with a 7.2 reference.
 - **Index and schemas** come from the 7.2 reference (`dev/gen-rest-index.py`, `dev/gen-rest-schemas.py`); the locale
   enum of the users routes keeps the four languages of the earlier recording. `golden_rest` gained the visitor answers
   of the new routes.
+- **Editor.** The post and site editors import the script modules of the entity actions and fields (with
+  `@wordpress/a11y` and its live regions) and preload `entity-actions` and `entity-fields` for their post types
+  (`_wp_add_entity_*_modules_to_editor_script()`, `_wp_add_entity_preload_paths()`).
 - **Not yet:** the changes of 7.2 to existing controllers (note reactions and status lists in comments, `edit_root` of
   attachments, the `action-trash` link, block revision meta) and a check of the new strings in de_DE.
