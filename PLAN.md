@@ -62,8 +62,10 @@ The reference stack, the tools and the working rules are in [AGENTS.md](AGENTS.m
   editor's routes, widgets and `batch/v1`, block types, fonts, application passwords, Site Health, abilities, the full index;
   `OPTIONS` with the schemas. Compared with `dev/rest-sweep.py` and the write compare scripts. WordPress 7.2's new routes
   and abilities are done (entity fields and actions, `core/settings-get`, `core/users-query`, `core/content-query`,
-  `dev/rest-entities-compare.py`, `dev/rest-abilities-compare.py`); open are its changes to existing controllers
-  (note reactions and status lists in comments, `edit_root` of media, `action-trash` links, block revision meta).
+  `dev/rest-entities-compare.py`, `dev/rest-abilities-compare.py`), and so are its changes to comments (status lists,
+  note reactions and their summaries, the trash cascade of notes) and the `action-trash`/`action-set-homepage` links
+  of posts and pages. Open: the `edit` context of media (`edit_root`, new in 7.2, and the older `missing_image_sizes`,
+  `exif_orientation` and action links, which RustPress never had).
 - **Sign-in and users** – `wp-login.php` complete (sign-in/out, lost password, reset, registration, admin e-mail check,
   `postpass`, interim login), sessions, nonces and capabilities as in WordPress, application passwords, e-mail.
 - **Administration** – every screen of a block-theme site byte-identical except environment and randomness

@@ -180,7 +180,7 @@ impl Db {
     /// `get_lastcommentmodified( 'GMT' )`.
     pub async fn last_comment_modified_gmt(&self) -> Result<Option<String>> {
         let sql = format!(
-            "SELECT CAST(comment_date_gmt AS CHAR) FROM {} WHERE comment_approved = '1' ORDER BY comment_date_gmt DESC LIMIT 1",
+            "SELECT CAST(comment_date_gmt AS CHAR) FROM {} WHERE comment_approved = '1' AND comment_type NOT IN ( 'note', 'reaction' ) ORDER BY comment_date_gmt DESC LIMIT 1",
             self.prefix.table("comments")
         );
         Ok(sqlx::query_scalar(AssertSqlSafe(sql))

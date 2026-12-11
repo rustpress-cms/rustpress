@@ -2054,5 +2054,19 @@ Part of the move to WordPress 7.2 (issue #121), compared with a 7.2 reference.
 - **Editor.** The post and site editors import the script modules of the entity actions and fields (with
   `@wordpress/a11y` and its live regions) and preload `entity-actions` and `entity-fields` for their post types
   (`_wp_add_entity_*_modules_to_editor_script()`, `_wp_add_entity_preload_paths()`).
-- **Not yet:** the changes of 7.2 to existing controllers (note reactions and status lists in comments, `edit_root` of
-  attachments, the `action-trash` link, block revision meta) and a check of the new strings in de_DE.
+- **Comments.** `status` is a list (`sanitize_comment_statuses()`), `parent` items must be 0 or more, and the new
+  `reaction` type is left out by default like `note`, also in `WP_Query`'s comment SQL, the comment counts of posts and
+  `get_lastcommentmodified()`. Notes carry a `reaction_summary` (`prefetch_reaction_summaries()`); the edit context
+  has the `wp:action-trash` link. Reactions are created only for oneself, on an open note of the same post, with a
+  known emoji key and once (409 otherwise); they can't be updated, and only their author deletes them while the
+  thread is open. In `rustpress-content`, trashing a note trashes its approved reactions and, for a top-level note,
+  its replies (recorded in `_wp_trash_meta_children` and restored with it); deleting a note deletes its reactions.
+  `wp_update_comment_count_now()` now also leaves out notes, which RustPress had counted since 7.1.
+  `dev/rest-comments-compare.py` 486 of 486 and `dev/rest-comments-write-compare.py` 216 of 216 answers and rows
+  equal (the write script gained the reaction, reply, move and untrash steps; its ID normalization skips the avatar
+  sizes).
+- **Posts and pages.** `get_available_actions()` adds `action-trash`, and for published pages that are neither the
+  homepage nor the posts page `action-set-homepage` and `action-set-posts-page`. Revisions use
+  `WP_REST_Revision_Meta_Fields`; the answers were already equal (only `footnotes` is revisioned).
+- **Not yet:** the `edit` context of media (`edit_root` and the older fields RustPress never had) and a check of the
+  new strings in de_DE.
