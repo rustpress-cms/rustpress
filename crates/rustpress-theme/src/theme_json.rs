@@ -125,6 +125,7 @@ const PRESET_PATHS: &[&[&str]] = &[
     &["color", "duotone"],
     &["typography", "fontSizes"],
     &["typography", "fontFamilies"],
+    &["typography", "textShadowPresets"],
     &["spacing", "spacingSizes"],
     &["shadow", "presets"],
     &["dimensions", "aspectRatios"],

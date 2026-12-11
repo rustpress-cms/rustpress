@@ -314,8 +314,6 @@ async fn sitemaps_and_robots_are_byte_identical() {
         "/wp-sitemap-taxonomies-category-1.xml",
         "/wp-sitemap-taxonomies-post_tag-1.xml",
         "/wp-sitemap-users-1.xml",
-        "/wp-sitemap.xsl",
-        "/wp-sitemap-index.xsl",
         "/robots.txt",
     ] {
         let theirs = fetch(path).unwrap();

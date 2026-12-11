@@ -128,6 +128,13 @@ const PRESETS: &[Preset] = &[
         var: "font-family",
         classes: &[("font-family", "font-family")],
     },
+    // 7.2.
+    Preset {
+        path: &["typography", "textShadowPresets"],
+        value_key: "textShadow",
+        var: "text-shadow",
+        classes: &[("text-shadow", "text-shadow")],
+    },
     Preset {
         path: &["spacing", "spacingSizes"],
         value_key: "size",
@@ -1205,10 +1212,10 @@ fn base_layout_styles() -> String {
     let mut css = String::new();
     for class in ["is-layout-flow", "is-layout-constrained"] {
         css.push_str(&format!(
-            ".{class} > .alignleft{{float: left;margin-inline-start: 0;margin-inline-end: 2em;}}"
+            ".{class} > .alignleft{{float: left;margin-left: 0;margin-right: 2em;}}"
         ));
         css.push_str(&format!(
-            ".{class} > .alignright{{float: right;margin-inline-start: 2em;margin-inline-end: 0;}}"
+            ".{class} > .alignright{{float: right;margin-left: 2em;margin-right: 0;}}"
         ));
         css.push_str(&format!(
             ".{class} > .aligncenter{{margin-left: auto !important;margin-right: auto !important;}}"
