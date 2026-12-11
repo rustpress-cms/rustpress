@@ -52,13 +52,35 @@ impl Rest<'_> {
                 }
             };
         }
-        let status = params
-            .get("status")
-            .map_or_else(|| "approve".to_owned(), sanitize_key);
+        // `sanitize_comment_statuses()`: a list of keys without repeats; `0` is a status (waiting comments).
+        let statuses: Vec<String> = match params.list("status") {
+            None => vec!["approve".to_owned()],
+            Some(list) => {
+                let mut out: Vec<String> = Vec::new();
+                for status in list.iter().map(|s| sanitize_key(s)) {
+                    if !status.is_empty() && !out.contains(&status) {
+                        out.push(status);
+                    }
+                }
+                out
+            }
+        };
+        // The `minimum` of the items of `parent` (7.2).
+        if let Some(list) = params.list("parent") {
+            for (i, item) in list.iter().enumerate() {
+                if item.parse::<i64>().is_ok_and(|n| n < 0) {
+                    return Ok(Err(RestError::invalid_param(
+                        "parent",
+                        &format!("parent[{i}] must be greater than or equal to 0"),
+                        "rest_out_of_bounds",
+                    )));
+                }
+            }
+        }
         let kind = params
             .get("type")
             .map_or_else(|| "comment".to_owned(), sanitize_key);
-        let is_note = kind == "note";
+        let is_note = matches!(kind.as_str(), "note" | "reaction");
         let is_edit_context = params.get("context") == Some("edit");
         // `0` is a value here: the comments without a post.
         let posts_asked = params.parent_list("post").unwrap_or_default();
@@ -76,7 +98,7 @@ impl Rest<'_> {
                 .collect::<Vec<_>>()
                 .into_iter()
                 .chain((kind != "comment").then_some("type"))
-                .chain((status != "approve").then_some("status"))
+                .chain((statuses != ["approve"]).then_some("status"))
                 .collect()
         };
         for id in &posts_asked {
@@ -160,16 +182,22 @@ impl Rest<'_> {
             "date_gmt"
         ));
 
-        // `WP_Comment_Query`: the type (`comment` is also the empty type; notes only when asked for), the status.
-        let (types, types_not_in) = match kind.as_str() {
-            "all" => (Vec::new(), Vec::new()),
-            "comment" | "comments" => (vec![String::new(), "comment".into()], vec!["note".into()]),
-            "pings" => (
-                vec!["pingback".into(), "trackback".into()],
-                vec!["note".into()],
-            ),
-            "note" => (vec!["note".into()], Vec::new()),
-            other => (vec![other.to_owned()], vec!["note".into()]),
+        // `WP_Comment_Query`: the type (`comment` is also the empty type; notes and reactions only when asked for),
+        // the status.
+        let types: Vec<String> = match kind.as_str() {
+            "all" => Vec::new(),
+            "comment" | "comments" => vec![String::new(), "comment".into()],
+            "pings" => vec!["pingback".into(), "trackback".into()],
+            other => vec![other.to_owned()],
+        };
+        let types_not_in: Vec<String> = if kind == "all" {
+            Vec::new()
+        } else {
+            ["note", "reaction"]
+                .into_iter()
+                .filter(|t| *t != kind)
+                .map(str::to_owned)
+                .collect()
         };
         let mut query = CommentQuery {
             ids: params.id_list("include").unwrap_or_default(),
@@ -179,7 +207,7 @@ impl Rest<'_> {
             parent_not_in: params.parent_list("parent_exclude").unwrap_or_default(),
             types,
             types_not_in,
-            statuses: status.split(',').map(|s| s.trim().to_owned()).collect(),
+            statuses,
             public_posts: false,
             author_in: params.parent_list("author").unwrap_or_default(),
             author_not_in: params.parent_list("author_exclude").unwrap_or_default(),
@@ -320,7 +348,7 @@ impl Rest<'_> {
         let post = self.site.db.post(comment.comment_post_id).await?;
         // Notes ask for `edit_comment` in the edit context, the others for moderation.
         if params.get("context") == Some("edit") {
-            let allowed = if comment.comment_type == "note" {
+            let allowed = if matches!(comment.comment_type.as_str(), "note" | "reaction") {
                 self.user()
                     .is_some_and(|u| u.can_edit_comment(post.as_ref()))
             } else {
@@ -391,7 +419,7 @@ impl Rest<'_> {
         } else {
             None
         };
-        if comment.comment_type != "note"
+        if !matches!(comment.comment_type.as_str(), "note" | "reaction")
             && let Some(post) = &post
             && comment.comment_approved == "1"
             && self
@@ -495,7 +523,7 @@ impl Rest<'_> {
         if self.site.show_avatars() {
             // `get_avatar_data()`: only comments and notes have avatars (`get_avatar_comment_types()`); a comment of a
             // registered user shows the user's avatar.
-            let value = if matches!(kind, "comment" | "note") {
+            let value = if matches!(kind, "comment" | "note" | "reaction") {
                 let user_email = if comment.user_id != 0 {
                     self.site
                         .db
@@ -521,6 +549,15 @@ impl Rest<'_> {
             .comment_meta_value(comment.comment_id, "_wp_note_status")
             .await?;
         data.insert("meta".into(), json!({"_wp_note_status": note_status}));
+        if comment.comment_type == "note"
+            && context != "embed"
+            && self.field_included("reaction_summary")
+        {
+            data.insert(
+                "reaction_summary".into(),
+                self.reaction_summary(comment.comment_id).await?,
+            );
+        }
         let plugin_fields = self
             .plugin_fields(rustpress_core::native::RestObject::Comment(comment))
             .await?;
@@ -554,13 +591,14 @@ impl Rest<'_> {
                 self.rest_url(&format!("wp/v2/comments/{}", comment.comment_parent)),
             );
         }
-        // `get_children()`: any type, approved or waiting.
+        // `get_children()`: any type but reactions, approved or waiting.
         let children = self
             .site
             .db
             .count_comments(&CommentQuery {
                 parent_in: vec![comment.comment_id],
                 types: Vec::new(),
+                types_not_in: vec!["reaction".into()],
                 statuses: vec!["all".into()],
                 public_posts: false,
                 ..Default::default()
@@ -581,6 +619,17 @@ impl Rest<'_> {
             }
             links.embeddable("children", href);
         }
+        // `get_available_actions()` (7.2): trashing, in the edit context.
+        if context == "edit"
+            && comment.comment_approved != "trash"
+            && self.check_edit_comment(comment).await?
+        {
+            links.add(
+                "wp:action-trash",
+                vec![],
+                self.rest_url(&format!("wp/v2/comments/{}", comment.comment_id)),
+            );
+        }
         data.insert("_links".into(), links.finish());
 
         match context {
@@ -591,5 +640,69 @@ impl Rest<'_> {
             _ => data.retain(|k, _| !EDIT_FIELDS.contains(&k.as_str())),
         }
         Ok(Value::Object(data))
+    }
+}
+
+/// `get_note_reaction_keys()`: the hex keys of the emoji a note reaction accepts.
+pub(crate) const NOTE_REACTION_KEYS: &[&str] =
+    &["1f44d", "2795", "2764", "1f389", "1f604", "1f440", "1f680"];
+
+impl Rest<'_> {
+    /// `is_thread_resolved()` of the note `note_id`: the root of its thread is approved. A missing note is not
+    /// resolved.
+    pub(crate) async fn note_thread_resolved(&self, note_id: u64) -> bool {
+        let Ok(Some(mut root)) = self.site.db.comment_any(note_id).await else {
+            return false;
+        };
+        let mut visited = vec![root.comment_id];
+        while root.comment_parent != 0 {
+            match self.site.db.comment_any(root.comment_parent).await {
+                Ok(Some(ancestor)) if !visited.contains(&ancestor.comment_id) => {
+                    visited.push(ancestor.comment_id);
+                    root = ancestor;
+                }
+                _ => break,
+            }
+        }
+        root.comment_approved == "1"
+    }
+
+    /// `prefetch_reaction_summaries()` for one note: the count of each curated emoji among the approved reactions on
+    /// the note's post, and the current user's own reaction.
+    pub(crate) async fn reaction_summary(&self, note_id: u64) -> Result<Value> {
+        let rows = self.site.db.note_reactions(note_id).await?;
+        let me = self.user().map_or(0, |u| u.id);
+        let strip = |s: &str| rustpress_core::formatting::wp_strip_all_tags(s);
+        // `GROUP BY r.comment_parent, r.comment_content`: one group per stored content, in its order.
+        let mut groups: Vec<(String, u64)> = Vec::new();
+        for (_, content, _) in &rows {
+            match groups.iter_mut().find(|(c, _)| c == content) {
+                Some(group) => group.1 += 1,
+                None => groups.push((content.clone(), 1)),
+            }
+        }
+        groups.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut summary = Map::new();
+        for (content, count) in groups {
+            let key = strip(&content);
+            if !NOTE_REACTION_KEYS.contains(&key.as_str()) {
+                continue;
+            }
+            let mine = rows
+                .iter()
+                .filter(|(_, c, user)| me != 0 && *user == me && strip(c) == key)
+                .map(|(id, _, _)| *id)
+                .last()
+                .unwrap_or(0);
+            let entry = summary
+                .entry(key)
+                .or_insert_with(|| json!({"count": 0, "current_user_reaction": mine}));
+            entry["count"] = json!(entry["count"].as_u64().unwrap_or(0) + count);
+        }
+        Ok(if summary.is_empty() {
+            Value::Array(Vec::new())
+        } else {
+            Value::Object(summary)
+        })
     }
 }

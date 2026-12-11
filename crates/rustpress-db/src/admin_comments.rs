@@ -193,6 +193,20 @@ impl Db {
             .await?)
     }
 
+    /// The approved reactions of a note that are on the note's post (`prefetch_reaction_summaries()` of the REST
+    /// comments controller): `(comment_ID, comment_content, user_id)` in ID order.
+    pub async fn note_reactions(&self, note_id: u64) -> Result<Vec<(u64, String, u64)>> {
+        let table = self.prefix.table("comments");
+        let sql = format!(
+            "SELECT r.comment_ID, r.comment_content, r.user_id FROM {table} AS r INNER JOIN {table} AS n ON n.comment_ID = r.comment_parent AND n.comment_post_ID = r.comment_post_ID AND n.comment_type = 'note' WHERE r.comment_type = 'reaction' AND r.comment_approved = '1' AND r.comment_parent = ? ORDER BY r.comment_ID"
+        );
+        let rows: Vec<(u64, String, u64)> = sqlx::query_as(AssertSqlSafe(sql))
+            .bind(note_id)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows)
+    }
+
     /// The comments with a `comment_approved` value that are older than `before` (GMT): what "Empty Spam" deletes.
     pub async fn comment_ids_before(&self, approved: &str, before: &str) -> Result<Vec<u64>> {
         let sql = format!(
