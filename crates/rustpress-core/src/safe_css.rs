@@ -15,6 +15,10 @@ pub const SAFE_STYLE_PROPERTIES: &[&str] = &[
     "background-size",
     "background-attachment",
     "background-blend-mode",
+    // 7.2.
+    "background-clip",
+    "-webkit-background-clip",
+    "-webkit-text-fill-color",
     "border",
     "border-radius",
     "border-width",
@@ -64,6 +68,8 @@ pub const SAFE_STYLE_PROPERTIES: &[&str] = &[
     "text-align",
     "text-decoration",
     "text-indent",
+    // 7.2.
+    "text-shadow",
     "text-transform",
     "white-space",
     "height",
@@ -192,6 +198,15 @@ pub const SAFE_STYLE_PROPERTIES: &[&str] = &[
     "transform-origin",
     "pointer-events",
     "visibility",
+    // CSS anchor positioning (7.2).
+    "anchor-name",
+    "anchor-scope",
+    "position-anchor",
+    "position-area",
+    "position-try",
+    "position-try-fallbacks",
+    "position-try-order",
+    "position-visibility",
 ];
 
 /// Properties whose value may contain `url()`.

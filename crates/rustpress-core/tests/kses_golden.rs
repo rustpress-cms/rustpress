@@ -1,5 +1,5 @@
-//! The filters of a visitor's comment (`pre_comment_content`) against the answers of WordPress 7.1
-//! (`dev/kses-golden.py` makes the cases).
+//! The filters of a visitor's comment (`pre_comment_content`) against the answers of WordPress 7.2
+//! (`dev/kses-golden.py` and `dev/kses-post-golden.py` make the cases).
 
 use rustpress_core::kses::comment_content_filter;
 

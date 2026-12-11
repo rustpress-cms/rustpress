@@ -1,18 +1,18 @@
 [
-    {
-        "input": "Used by millions, <strong>Akismet</strong> is quite possibly the best way in the world to <a href=\"https://x.test/?a=1&b=2\" target=\"_blank\">protect</a> your blog & you.",
-        "expected": "Used by millions, <strong>Akismet</strong> is quite possibly the best way in the world to <a href=\"https://x.test/?a=1&amp;b=2\">protect</a> your blog &amp; you."
-    },
-    {
-        "input": "This is not just a plugin, it symbolizes the hope &amp; enthusiasm of an entire generation summed up in two words sung most famously by Louis Armstrong: <cite>Hello, Dolly</cite>. When activated you will randomly see a lyric from <cite>Hello, Dolly</cite>.",
-        "expected": "This is not just a plugin, it symbolizes the hope &amp; enthusiasm of an entire generation summed up in two words sung most famously by Louis Armstrong: Hello, Dolly. When activated you will randomly see a lyric from Hello, Dolly."
-    },
-    {
-        "input": "Import <em>posts</em>, pages, <script>x()</script>comments < 5 and <abbr title=\"Really Simple\" onclick=\"y\">RSS</abbr> <a href=javascript:alert(1)>bad</a>",
-        "expected": "Import <em>posts</em>, pages, x()comments &lt; 5 and <abbr title=\"Really Simple\">RSS</abbr> <a href=\"alert(1)\">bad</a>"
-    },
-    {
-        "input": "<a href=\"https://wordpress.org/plugins/\" title='It&#039;s'>A &copy; B &nbsp; C &foo; D</a>",
-        "expected": "<a href=\"https://wordpress.org/plugins/\" title=\"It&apos;s\">A &copy; B &nbsp; C &amp;foo; D</a>"
-    }
+ {
+  "input": "Used by millions, <strong>Akismet</strong> is quite possibly the best way in the world to <a href=\"https://x.test/?a=1&b=2\" target=\"_blank\">protect</a> your blog & you.",
+  "expected": "Used by millions, <strong>Akismet</strong> is quite possibly the best way in the world to <a href=\"https://x.test/?a=1&amp;b=2\">protect</a> your blog &amp; you."
+ },
+ {
+  "input": "This is not just a plugin, it symbolizes the hope &amp; enthusiasm of an entire generation summed up in two words sung most famously by Louis Armstrong: <cite>Hello, Dolly</cite>. When activated you will randomly see a lyric from <cite>Hello, Dolly</cite>.",
+  "expected": "This is not just a plugin, it symbolizes the hope &amp; enthusiasm of an entire generation summed up in two words sung most famously by Louis Armstrong: Hello, Dolly. When activated you will randomly see a lyric from Hello, Dolly."
+ },
+ {
+  "input": "Import <em>posts</em>, pages, <script>x()</script>comments < 5 and <abbr title=\"Really Simple\" onclick=\"y\">RSS</abbr> <a href=javascript:alert(1)>bad</a>",
+  "expected": "Import <em>posts</em>, pages, comments &lt; 5 and <abbr title=\"Really Simple\">RSS</abbr> <a href=\"alert(1)\">bad</a>"
+ },
+ {
+  "input": "<a href=\"https://wordpress.org/plugins/\" title='It&#039;s'>A &copy; B &nbsp; C &foo; D</a>",
+  "expected": "<a href=\"https://wordpress.org/plugins/\" title=\"It&#39;s\">A &copy; B &nbsp; C &amp;foo; D</a>"
+ }
 ]

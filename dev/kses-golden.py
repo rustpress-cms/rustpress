@@ -5,7 +5,8 @@ crates/rustpress-core/tests/kses_golden.rs.
 
     python dev/kses-golden.py
 
-Needs the reference container (WSL, podman)."""
+Needs the reference container: on Windows in WSL (podman), on Linux `podman` on the PATH (dev/ci/podman stands in
+for it on Docker). `run_php()` is shared with dev/kses-post-golden.py."""
 import json
 import os
 import subprocess
@@ -107,31 +108,137 @@ CASES = [
     '<a href="//example.com/x">protocol relative</a>',
     '<a href="http://example.com/?x=<script>">lt in value</a>',
     '<a href="http://example.com/" title="<b>x</b>">tags in title</a>',
+    # WordPress 7.2 parses with the HTML API: PRE newlines, RCDATA and RAWTEXT, foreign content, block delimiters.
+    '<pre>\nfoo</pre>',
+    '<pre>\n\nfoo</pre>',
+    '<pre>&#10;foo</pre>',
+    '<pre><b>x</b>\nfoo</pre>',
+    '<listing>\n\nx</listing>',
+    '<textarea>\nfoo &amp; <b> bar\r\n</textarea>',
+    '<title>a &amp b</title>',
+    '<xmp><b>hi</b></xmp>',
+    '<iframe src="http://x/">in</iframe>',
+    '<style>a</style><script>if (a<b) x()</script>',
+    '<svg><circle r="1"/></svg>',
+    '<svg><circle r="1"/><p>x</svg>after',
+    '<math><mi>x</mi></math>',
+    '<svg><![CDATA[a<b]]></svg>',
+    '<![CDATA[x]]>',
+    '<?php echo 1; ?>',
+    '<!DOCTYPE html>x',
+    '</ x>',
+    '</#x>',
+    '<a title="a &amp b &ampx &lt; &#65; &#x41; &#X41; &#x0041; &#0065 &#xffff; &#xd800; &#0; &#;">x</a>',
+    'text &amp &ampx &notin &notit; &#128; &#x80; &#xFFFD; &#65533; &#99999999; &#x110000;',
+    '<a href="x" title=\'a"b\'>q</a>',
+    '<a href=javascript:x title=a&amp;b>q</a>',
+    '<img src="a.png" alt="" class="x" id="y" data-foo="1" style="color:red;behavior:x">',
+    '<p style="">x</p>',
+    '<p style>x</p>',
+    '<a download>x</a>',
+    '<a download="f.pdf">x</a>',
+    '<object data="x.pdf" type="application/pdf"></object>',
+    '<object type="application/pdf"><param name="x"></object>',
+    '<div data-wp-bind--hidden="x" data-wp-context=\'{"a":1}\'>x</div>',
+    '<!-- wp:paragraph --><p>x</p><!-- /wp:paragraph -->',
+    '<!-- wp:core/group {"tagName":"main","a":"<b>x</b><script>y</script>"} --><div>x</div><!-- /wp:core/group -->',
+    '<!-- wp:template-part {"slug":"header","tagName":"script"} /-->',
+    '<!-- wp:template-part {"slug":"header","tagName":"header"} /-->',
+    '<!-- wp:image {"id":5,"style":{},"x":{"0":"a"},"y":[1,2.5,1e30,-0]} /-->',
+    '<!-- wp:foo {"a":"--><script>"} /-->',
+    '<!--wp:foo-->',
+    '<!-- wp:foo-->',
+    '<!-- /wp:foo -->x',
+    '<!-- wp:a --><!-- wp:b -->x',
+    '<!-- x --!> y',
+    '<!-- a --- b -->',
+    '<!---->',
+    '<!-->',
+    '<!--->',
+    '<!-- <b> -->',
+    '<template><p>x</p></template>',
+    '<table><template><col><script>x</script></template></table>',
+    '<noscript><b>x</b></noscript>',
+    '<plaintext><b>x</b>',
+    '<frameset>x',
+    '<br/>x</br><p/>',
+    '<hr noshade>',
+    '<input type=text>',
+    '<b>unclosed',
+    'a < b',
+    'a <b',
+    '<a href="x',
+    '<span class="wp-note-mention user-5 other">m</span>',
+    '<a href="http://localhost:8080/p" rel="nofollow">x</a>',
+    'null\x00byte\x01 \x0b\x0c\x1f',
+    '<p onclick="x" ONCLICK=y Title="T" title="dup">x</p>',
+    '<p =foo>x</p>',
+    '<p a"b="c">x</p>',
+    '<p title="\r\nx\ry">x</p>',
+    "<p title='[x]'>q</p>",
+    '<a href="http://x/?a=1&b=2&amp;c">q</a>',
+    '<a href="java&#x09;script:x">j</a>',
+    '<A HREF="http://x/">u</A>',
+    '<math><annotation-xml encoding="text/html"><p>x</p></annotation-xml></math>',
+    '<svg><foreignObject><p>x</p></foreignObject></svg>',
+    '<svg><desc>t</desc></svg>',
+    '<math><mi><mglyph/></mi></math>',
+    '<svg><font color="red">x</font></svg>',
+    '<ul><li>a<li>b</ul>',
+    '<!-- wp:list --><ul><li>a</li></ul><!-- /wp:list -->',
+    '<script type="text/template"><b>x</b></script>',
+    '<script type="text/javascript">a="</scripx"</script>',
+    '<p>a</p>\r\n<p>b</p>\r',
+    '<img src=x onerror=alert(1)//>',
+    '<p title="&middot=x">q</p>',
+    '<p title="&middot">q</p>',
+    '<p title="x &middot">q</p>',
+    '<p title="&amp;amp; &AMP &LT">q</p>',
+    '&lt;b&gt; &#60;',
+    '<details open><summary>s</summary>x</details>',
+    '<video controls src="v.mp4"></video>',
 ]
 
 
-def main():
+def run_php(php, name, data):
+    """Runs `php` (with wp-load.php loaded) in the reference container after copying `data` as JSON to /tmp/`name`;
+    returns what it prints."""
     here = os.path.dirname(os.path.abspath(__file__))
-    root = os.path.dirname(here)
-    php = '<?php\n$cases = json_decode(file_get_contents("/tmp/kses-cases.json"), true);\n$out = array();\nforeach ($cases as $c) { $out[] = array("in" => $c, "out" => wp_unslash(apply_filters("pre_comment_content", wp_slash($c)))); }\necho json_encode($out, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);\n'
-    tmp = os.environ.get('TEMP', '.')
+    tmp = os.environ.get('TEMP', '/tmp')
     os.makedirs(os.path.join(tmp, 'phpq'), exist_ok=True)
-    open(os.path.join(tmp, 'phpq', 'kses.php'), 'w', encoding='utf-8', newline='\n').write(php)
-    open(os.path.join(tmp, 'phpq', 'kses-cases.json'), 'w', encoding='utf-8', newline='\n').write(json.dumps(CASES))
-    win = lambda p: '/mnt/' + p[0].lower() + p[2:].replace('\\', '/')
-    script = (
-        f'podman cp {win(os.path.join(tmp, "phpq", "kses-cases.json"))} rustpress-wp:/tmp/kses-cases.json && '
-        f'bash {win(os.path.join(here, "php.sh"))} {win(os.path.join(tmp, "phpq", "kses.php"))}'
-    )
+    php_path = os.path.join(tmp, 'phpq', 'snippet.php')
+    data_path = os.path.join(tmp, 'phpq', name)
+    open(php_path, 'w', encoding='utf-8', newline='\n').write(php)
+    open(data_path, 'w', encoding='utf-8', newline='\n').write(json.dumps(data))
+    if os.name == 'nt':
+        win = lambda p: '/mnt/' + p[0].lower() + p[2:].replace('\\', '/')
+        script = (
+            f'podman cp {win(data_path)} rustpress-wp:/tmp/{name} && '
+            f'bash {win(os.path.join(here, "php.sh"))} {win(php_path)}'
+        )
+        command = ['wsl.exe', '-d', 'Debian', '--', 'bash', '-c', script]
+    else:
+        script = f'podman cp {data_path} rustpress-wp:/tmp/{name} && bash {os.path.join(here, "php.sh")} {php_path}'
+        command = ['bash', '-c', script]
     env = dict(os.environ, MSYS_NO_PATHCONV='1')
-    result = subprocess.run(['wsl.exe', '-d', 'Debian', '--', 'bash', '-c', script], capture_output=True, text=True, encoding='utf-8', env=env)
+    result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', env=env)
     if result.returncode != 0:
         print(result.stderr)
         sys.exit(1)
-    data = json.loads(result.stdout[result.stdout.index('['):])
-    path = os.path.join(root, 'crates', 'rustpress-core', 'tests', 'data', 'kses_cases.json')
+    return result.stdout[result.stdout.index('['):]
+
+
+def write_golden(path, data):
+    """Writes a golden file (LF, UTF-8 unescaped)."""
     open(path, 'w', encoding='utf-8', newline='\n').write(json.dumps(data, ensure_ascii=False, indent=1))
     print(len(data), 'cases written to', path)
+
+
+def main():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    php = '<?php\n$cases = json_decode(file_get_contents("/tmp/kses-cases.json"), true);\n$out = array();\nforeach ($cases as $c) { $out[] = array("in" => $c, "out" => wp_unslash(apply_filters("pre_comment_content", wp_slash($c)))); }\necho json_encode($out, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);\n'
+    data = json.loads(run_php(php, 'kses-cases.json', CASES))
+    write_golden(os.path.join(root, 'crates', 'rustpress-core', 'tests', 'data', 'kses_cases.json'), data)
 
 
 if __name__ == '__main__':
