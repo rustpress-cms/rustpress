@@ -534,12 +534,27 @@ pub(crate) fn script_modules(
         let path = id.trim_start_matches("@wordpress/");
         format!("{base}/{path}.min.js?ver={version}")
     };
+    // `wp_default_script_modules()`: the interactivity, block library and a11y modules load late and with a low
+    // priority; any other module is printed in the head with the default priority.
+    let is_low = |id: &str| {
+        id.starts_with("@wordpress/interactivity")
+            || id.starts_with("@wordpress/block-library")
+            || id == "@wordpress/a11y"
+    };
+    let mut head_scripts = String::new();
+    // The static dependencies to preload, with whether a module of the default priority needs them.
+    let mut preload_list: Vec<(String, String, bool)> = Vec::new();
     for id in ids {
         let key = format!("{}.js", id.trim_start_matches("@wordpress/"));
         let Some((version, deps)) = entry(&key) else {
             continue;
         };
         for (dep, import) in &deps {
+            if import == "static"
+                && let Some(preload) = preload_list.iter_mut().find(|(d, _, _)| d == dep)
+            {
+                preload.2 |= !is_low(id);
+            }
             let dep_key = format!("{}/index.js", dep.trim_start_matches("@wordpress/"));
             if let Some((dep_version, _)) = entry(&dep_key) {
                 let url = url_for(
@@ -549,7 +564,7 @@ pub(crate) fn script_modules(
                 if !importmap.iter().any(|(i, _)| i == dep) {
                     importmap.push((dep.clone(), url.clone()));
                     if import == "static" {
-                        preloads.push_str(&format!("<link rel=\"modulepreload\" href=\"{url}\" id=\"{dep}-js-modulepreload\" fetchpriority=\"low\">\n"));
+                        preload_list.push((dep.clone(), url.clone(), !is_low(id)));
                     }
                 }
             }
@@ -561,7 +576,28 @@ pub(crate) fn script_modules(
         } else {
             ""
         };
-        scripts.push_str(&format!("<script {router}fetchpriority=\"low\" id=\"{id}-js-module\" src=\"{url}\" type=\"module\"></script>\n"));
+        if is_low(id) {
+            scripts.push_str(&format!("<script {router}fetchpriority=\"low\" id=\"{id}-js-module\" src=\"{url}\" type=\"module\"></script>\n"));
+        } else {
+            head_scripts.push_str(&format!(
+                "<script {router}id=\"{id}-js-module\" src=\"{url}\" type=\"module\"></script>\n"
+            ));
+        }
+    }
+    // `print_script_module_preloads()`: the highest priority of the modules that need a dependency; its own one
+    // goes to `data-wp-fetchpriority` when that differs.
+    preloads.push_str(&head_scripts);
+    for (dep, url, needed_by_default) in &preload_list {
+        let own_low = is_low(dep);
+        let priority = match (needed_by_default, own_low) {
+            (true, true) => " data-wp-fetchpriority=\"low\"",
+            (true, false) => "",
+            (false, true) => " fetchpriority=\"low\"",
+            (false, false) => " fetchpriority=\"low\" data-wp-fetchpriority=\"auto\"",
+        };
+        preloads.push_str(&format!(
+            "<link rel=\"modulepreload\" href=\"{url}\" id=\"{dep}-js-modulepreload\"{priority}>\n"
+        ));
     }
     let map = if importmap.is_empty() {
         String::new()
